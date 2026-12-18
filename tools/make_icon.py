@@ -89,6 +89,25 @@ def draw_icon(size: int) -> Image.Image:
     return img.resize((size, size), Image.LANCZOS)
 
 
+def set_app_label() -> None:
+    """يخلي اسم التطبيق تحت الأيقونة بالعربي."""
+    path = "android/app/src/main/AndroidManifest.xml"
+    if not os.path.isfile(path):
+        print(f"manifest not found: {path}")
+        return
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    if 'android:label="مشوار"' in text:
+        print("label already set")
+        return
+    text = text.replace('android:label="mashwar"', 'android:label="مشوار"')
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    for line in text.splitlines():
+        if "android:label" in line:
+            print("label line:", line.strip())
+
+
 def main() -> int:
     base = sys.argv[1] if len(sys.argv) > 1 else "android/app/src/main/res"
     if not os.path.isdir(base):
@@ -101,6 +120,7 @@ def main() -> int:
         path = os.path.join(folder, "ic_launcher.png")
         icon.save(path)
         print(f"wrote {path} ({px}x{px})")
+    set_app_label()
     return 0
 
 
