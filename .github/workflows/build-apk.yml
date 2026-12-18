@@ -9,6 +9,9 @@ on:
       - 'pubspec.yaml'
       - '.github/workflows/build-apk.yml'
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -38,9 +41,27 @@ jobs:
       - name: Build release APK
         run: flutter build apk --release
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: mashwar-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
+
+      - name: Publish APK to the public download link
+        run: |
+          set -e
+          mkdir -p apk
+          cp build/app/outputs/flutter-apk/app-release.apk apk/mashwar-latest.apk
+          SIZE=$(du -h apk/mashwar-latest.apk | cut -f1)
+          cat > apk/version.txt <<EOF
+          build: ${{ github.run_number }}
+          commit: ${{ github.sha }}
+          date: $(date -u +"%Y-%m-%d %H:%M UTC")
+          size: $SIZE
+          EOF
+          git config user.name "mashwar-build"
+          git config user.email "mashwar-build@users.noreply.github.com"
+          git add apk/mashwar-latest.apk apk/version.txt
+          git commit -m "APK build #${{ github.run_number }}" || echo "nothing to commit"
+          git push
