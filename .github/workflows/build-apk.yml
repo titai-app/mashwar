@@ -7,6 +7,7 @@ on:
     paths:
       - 'lib/**'
       - 'pubspec.yaml'
+      - 'tools/**'
       - '.github/workflows/build-apk.yml'
 
 permissions:
@@ -32,8 +33,32 @@ jobs:
       - name: Flutter version
         run: flutter --version
 
+      # نعمل سكافولد أندرويد في مجلد مؤقت وننسخ منه مجلد android بس،
+      # عشان flutter create ما يلمسش lib/ (المرة اللي فاتت كتب فوق main.dart).
       - name: Scaffold Android platform files
-        run: flutter create --platforms=android --project-name mashwar --org com.mashwar --no-pub .
+        run: |
+          set -e
+          rm -rf /tmp/scaffold
+          flutter create --platforms=android --project-name mashwar --org com.mashwar --no-pub /tmp/scaffold
+          rm -rf android
+          cp -r /tmp/scaffold/android android
+          ls android
+
+      - name: Verify app sources survived
+        run: |
+          set -e
+          echo "--- lib/main.dart head ---"
+          head -5 lib/main.dart
+          grep -q "MashwarApp" lib/main.dart
+          echo "OK: app sources intact"
+
+      - name: App icon and Arabic label
+        run: |
+          set -e
+          pip install --quiet pillow
+          python tools/make_icon.py android/app/src/main/res
+          sed -i 's/android:label="mashwar"/android:label="مشوار"/' android/app/src/main/AndroidManifest.xml
+          grep -n 'android:label' android/app/src/main/AndroidManifest.xml
 
       - name: Dependencies
         run: flutter pub get
