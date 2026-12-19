@@ -21,10 +21,11 @@ class OrderLine {
   final String name;
   final int price;
   final int qty;
-  OrderLine(this.name, this.price, this.qty);
-  Map<String, dynamic> toJson() => {'n': name, 'p': price, 'q': qty};
+  final String? itemId;
+  OrderLine(this.name, this.price, this.qty, [this.itemId]);
+  Map<String, dynamic> toJson() => {'n': name, 'p': price, 'q': qty, 'id': itemId};
   factory OrderLine.fromJson(Map<String, dynamic> j) =>
-      OrderLine(j['n'] as String, (j['p'] as num).toInt(), (j['q'] as num).toInt());
+      OrderLine(j['n'] as String, (j['p'] as num).toInt(), (j['q'] as num).toInt(), j['id'] as String?);
 }
 
 class OrderStore {
@@ -60,12 +61,16 @@ class Order {
   final String? parcelTo;
   final String? parcelSize;
   String? remoteCode;
+  String? remoteId;
+  int? remoteTotal;
+  String? remoteStatus;
 
   Order({
     required this.id, required this.type, required this.placedAt,
     this.stores = const [], this.subtotal = 0, this.fees = 0, required this.total,
     this.address = '', this.phone = '', this.notes = '',
     this.parcelFrom, this.parcelTo, this.parcelSize, this.remoteCode,
+    this.remoteId, this.remoteTotal, this.remoteStatus,
   });
 
   int get step {
@@ -88,6 +93,7 @@ class Order {
         'subtotal': subtotal, 'fees': fees, 'total': total,
         'address': address, 'phone': phone, 'notes': notes,
         'from': parcelFrom, 'to': parcelTo, 'size': parcelSize, 'remote': remoteCode,
+        'rid': remoteId, 'rtotal': remoteTotal, 'rstatus': remoteStatus,
       };
 
   factory Order.fromJson(Map<String, dynamic> j) => Order(
@@ -107,6 +113,9 @@ class Order {
         parcelTo: j['to'] as String?,
         parcelSize: j['size'] as String?,
         remoteCode: j['remote'] as String?,
+        remoteId: j['rid'] as String?,
+        remoteTotal: (j['rtotal'] as num?)?.toInt(),
+        remoteStatus: j['rstatus'] as String?,
       );
 }
 
@@ -120,6 +129,7 @@ class AppState extends ChangeNotifier {
   bool signedIn = false;
   Order? order;
   bool backendOnline = false;
+  Map<String, String> customRequests = {};
   String? backendError;
   String address = '';
   String phone = '';
@@ -141,6 +151,10 @@ class AppState extends ChangeNotifier {
         ..clear()
         ..addAll(list.map((e) => CartLine.fromJson(e as Map<String, dynamic>)));
     }
+    final customRaw = sp.getString('custom');
+    if (customRaw != null) {
+      customRequests = Map<String, String>.from(jsonDecode(customRaw) as Map);
+    }
     final orderRaw = sp.getString('order');
     if (orderRaw != null) {
       order = Order.fromJson(jsonDecode(orderRaw) as Map<String, dynamic>);
@@ -159,6 +173,7 @@ class AppState extends ChangeNotifier {
     if (order != null) {
       await sp.setString('order', jsonEncode(order!.toJson()));
     }
+    await sp.setString('custom', jsonEncode(customRequests));
     await sp.setString('address', address);
     await sp.setString('phone', phone);
     await sp.setBool('session', signedIn);
@@ -236,6 +251,18 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  String customOf(String storeId) => customRequests[storeId] ?? '';
+
+  void setCustom(String storeId, String text) {
+    if (text.trim().isEmpty) {
+      customRequests.remove(storeId);
+    } else {
+      customRequests[storeId] = text.trim();
+    }
+    _save();
+    notifyListeners();
+  }
+
   Future<void> placeDelivery(String addr, String phoneNumber, String notes) async {
     final os = <OrderStore>[];
     for (final sid in storeIds) {
@@ -245,7 +272,7 @@ class AppState extends ChangeNotifier {
         linesOf(sid)
             .map((l) {
               final it = itemById(s, l.itemId)!;
-              return OrderLine(it.name, it.price, l.qty);
+              return OrderLine(it.name, it.price, l.qty, l.itemId);
             })
             .toList(),
       ));
@@ -268,9 +295,12 @@ class AppState extends ChangeNotifier {
     await _save();
     notifyListeners();
     if (Backend.enabled) {
-      final code = await Backend.pushOrder(order!);
-      if (code != null) {
-        order!.remoteCode = code;
+      final created = await Backend.pushOrder(order!);
+      if (created != null) {
+        order!.remoteId = created['id']?.toString();
+        order!.remoteCode = created['code']?.toString();
+        order!.remoteTotal = (created['total'] as num?)?.toInt();
+        order!.remoteStatus = created['status']?.toString();
         backendOnline = true;
       } else {
         backendOnline = false;
