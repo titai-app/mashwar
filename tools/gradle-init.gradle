@@ -1,26 +1,19 @@
-// Gradle init script: بيخلي البناء يجيب مكتبات Maven Central من مرآة جوجل
-// عشان سيرفرات GitHub Actions بتاخد 429 Too Many Requests من repo.maven.apache.org.
+// Gradle init script: بيضيف مرآة Maven Central من جوجل قبل المستودعات الأصلية
+// عشان سيرفرات GitHub Actions كتير بتاخد 429 Too Many Requests من repo.maven.apache.org.
+// مهم: بنضيف المرآة، مش بنستبدل المستودعات، عشان بلجن فلاتر يفضل يتحل عادي.
 def mavenCentralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
 
-settingsEvaluated { settings ->
-    settings.pluginManagement {
-        repositories {
-            maven { url mavenCentralMirror }
-            gradlePluginPortal()
-            google()
-        }
-    }
-}
-
-allprojects {
-    buildscript {
+allprojects { project ->
+    project.buildscript {
         repositories {
             maven { url mavenCentralMirror }
             google()
+            mavenCentral()
         }
     }
-    repositories {
+    project.repositories {
         maven { url mavenCentralMirror }
         google()
+        mavenCentral()
     }
 }
