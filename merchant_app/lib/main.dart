@@ -105,23 +105,15 @@ class _RootState extends State<Root> {
         ),
       );
     }
-    if (Api.appToken != null && Api.appRole == 'courier') {
+    if (Api.appToken == null || Api.appToken!.isEmpty) {
+      return LoginScreen(onDone: () => setState(() {}));
+    }
+    if (Api.appRole == 'courier') {
       return CourierHome(onLogout: () async {
         await Api.clearAppToken();
         if (mounted) setState(() {});
       });
     }
-    if (!Session.logged) return LoginScreen(onDone: () => setState(() {}));
-    return FutureBuilder<String>(
-      future: Api.myRole(),
-      builder: (context, snap) {
-        if (!snap.hasData) {
-          return const Scaffold(body: Center(child: CircularProgressIndicator()));
-        }
-        return snap.data == 'courier'
-            ? CourierHome(onLogout: () => setState(() {}))
-            : Dashboard(onLogout: () => setState(() {}));
-      },
-    );
+    return Dashboard(onLogout: () => setState(() {}));
   }
 }
