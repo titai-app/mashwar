@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'api.dart';
 import 'config.dart';
@@ -10,7 +9,7 @@ import 'login.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (BackendConfig.enabled) {
-    await Supabase.initialize(url: BackendConfig.url, anonKey: BackendConfig.anonKey);
+    await Session.load();
   }
   runApp(const MerchantApp());
 }
@@ -65,8 +64,7 @@ class _RootState extends State<Root> {
         ),
       );
     }
-    final logged = Supabase.instance.client.auth.currentUser != null;
-    return logged
+    return Session.logged
         ? Dashboard(onLogout: () => setState(() {}))
         : LoginScreen(onDone: () => setState(() {}));
   }
