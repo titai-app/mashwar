@@ -194,6 +194,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    await Backend.logout();
+    ownerMode = false;
     signedIn = false;
     await _save();
     notifyListeners();
