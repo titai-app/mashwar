@@ -3,10 +3,13 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'package:firebase_core/firebase_core.dart';
 
+import 'auth.dart';
 import 'backend.dart';
 import 'firebase_options.dart';
 import 'data.dart';
 import 'screens/auth.dart';
+import 'screens/courier.dart';
+import 'screens/dashboard.dart';
 import 'screens/home.dart';
 import 'screens/orders.dart';
 import 'state.dart';
@@ -36,7 +39,7 @@ class _MashwarAppState extends State<MashwarApp> {
       await Backend.init();
       await AppState.instance.load();
       await Backend.ensureAnonymous();
-      final t = await Backend.sessionToken();
+      final t = await Auth.sessionToken();
       if (t != null && t.isNotEmpty) {
         await Backend.ensureProfile();
       }
@@ -128,7 +131,15 @@ class _RootGateState extends State<RootGate> {
         final s = AppState.instance;
         if (!_splashDone || !s.ready) return const SplashScreen();
         if (!s.signedIn) return const PhoneScreen();
-        return const MainShell();
+        switch (s.role) {
+          case 'merchant':
+          case 'owner':
+            return Dashboard(onLogout: () => s.signOut());
+          case 'courier':
+            return CourierHome(onLogout: () => s.signOut());
+          default:
+            return const MainShell();
+        }
       },
     );
   }
