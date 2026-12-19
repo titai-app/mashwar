@@ -14,6 +14,7 @@ class Dashboard extends StatefulWidget {
 
 class _DashboardState extends State<Dashboard> {
   bool loading = true;
+  bool pendingApproval = false;
   String? error;
   String role = 'merchant';
   int tab = 0;
@@ -41,6 +42,7 @@ class _DashboardState extends State<Dashboard> {
       error = null;
     });
     try {
+      pendingApproval = false;
       if (isOwner) {
         orders = await Api.ownerOrders();
         accounts = await Api.ownerAccounts(pendingOnly: accountsPendingOnly);
@@ -59,7 +61,11 @@ class _DashboardState extends State<Dashboard> {
         }
       }
     } on ApiError catch (e) {
-      error = e.message;
+      if (!isOwner && e.message.contains('مفيش محل مربوط')) {
+        pendingApproval = true;
+      } else {
+        error = e.message;
+      }
     } catch (e) {
       error = 'مش قادرين نجيب البيانات دلوقتي.';
     } finally {
@@ -154,7 +160,9 @@ class _DashboardState extends State<Dashboard> {
           ),
         ),
       ),
-      body: loading
+      body: (!isOwner && pendingApproval)
+          ? _pendingView()
+          : loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _load,
@@ -184,6 +192,30 @@ class _DashboardState extends State<Dashboard> {
                 ],
               ),
             ),
+    );
+  }
+
+  Widget _pendingView() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(26),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.hourglass_top_rounded, size: 52, color: brand),
+            const SizedBox(height: 14),
+            const Text('حسابك مستني موافقة صاحب التطبيق',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: brandDark)),
+            const SizedBox(height: 8),
+            const Text('أول ما يتم الربط والموافقة، هتلاقي طلبات محلك هنا. جرّب تحديث بعد شوية.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: Color(0xFF6B7280), height: 1.7)),
+            const SizedBox(height: 18),
+            OutlinedButton(onPressed: _load, child: const Text('تحديث')),
+          ],
+        ),
+      ),
     );
   }
 
