@@ -24,6 +24,7 @@ class _DashboardState extends State<Dashboard> {
   List<Map<String, dynamic>> items = [];
   Map<String, List<Map<String, dynamic>>> orderLines = {};
   Map<String, String> customerNames = {};
+  List<Map<String, dynamic>> report = [];
   String? storeId;
   bool blocked = false;
 
@@ -59,6 +60,11 @@ class _DashboardState extends State<Dashboard> {
       if (isOwner) {
         allStores = await Api.allStores();
         allOrders = await Api.allOrders();
+        try {
+          report = await Api.dailyReport();
+        } catch (_) {
+          report = [];
+        }
       }
     } catch (e) {
       error = e.toString();
@@ -760,6 +766,36 @@ class _DashboardState extends State<Dashboard> {
             ),
           );
         }),
+        const SizedBox(height: 18),
+        const Text('التقرير اليومي', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: brandDark)),
+        const SizedBox(height: 8),
+        if (report.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 6),
+            child: Text('مفيش بيانات كفاية لسه', style: TextStyle(color: Color(0xFF5B6B63), fontSize: 12.5)),
+          )
+        else
+          ...report.map((r) => Card(
+                margin: const EdgeInsets.only(bottom: 6),
+                child: Padding(
+                  padding: const EdgeInsets.all(11),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 74,
+                        child: Text(r['day']?.toString() ?? '',
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                      ),
+                      Expanded(
+                        child: Text(
+                          'طلبات ${r['orders']} · عمولة ${r['commission']} ج · توصيل ${r['delivery_fees']} ج · مرفوض ${r['rejected']}',
+                          style: const TextStyle(fontSize: 12, color: Color(0xFF3F4A44)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )),
         const SizedBox(height: 18),
         const Text('كل الطلبات على التطبيق',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: brandDark)),
