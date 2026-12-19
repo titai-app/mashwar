@@ -1,5 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'config.dart';
 
 const brand = Color(0xFF2F7D5D);
 const brandDark = Color(0xFF1F5C43);
@@ -20,111 +25,160 @@ const categoryLabels = <String, String>{
   'shops': 'محلات',
 };
 
-/// كل التعامل مع السيرفر من هنا.
-class Api {
-  static SupabaseClient get c => Supabase.instance.client;
-  static String? get uid => c.auth.currentUser?.id;
+class ApiError implements Exception {
+  final String message;
+  ApiError(this.message);
+  @override
+  String toString() => message;
+}
 
-  static Future<String> myRole() async {
-    if (uid == null) return 'customer';
+/// جلسة الدخول محفوظة على الجهاز.
+class Session {
+  static String? token;
+  static String? uid;
+  static String? email;
+
+  static bool get logged => token != null && uid != null;
+
+  static Future<void> load() async {
+    final p = await SharedPreferences.getInstance();
+    token = p.getString('m_token');
+    uid = p.getString('m_uid');
+    email = p.getString('m_email');
+  }
+
+  static Future<void> save(String t, String u, String? e) async {
+    token = t;
+    uid = u;
+    email = e;
+    final p = await SharedPreferences.getInstance();
+    await p.setString('m_token', t);
+    await p.setString('m_uid', u);
+    await p.setString('m_email', e ?? '');
+  }
+
+  static Future<void> clear() async {
+    token = null;
+    uid = null;
+    email = null;
+    final p = await SharedPreferences.getInstance();
+    await p.remove('m_token');
+    await p.remove('m_uid');
+    await p.remove('m_email');
+  }
+}
+
+/// كل التعامل مع السيرفر من هنا (Supabase REST).
+class Api {
+  static Map<String, String> get _h => {
+        'apikey': BackendConfig.anonKey,
+        'Authorization': 'Bearer ${Session.token ?? BackendConfig.anonKey}',
+      };
+
+  static Map<String, String> get _hj => {..._h, 'Content-Type': 'application/json'};
+
+  static Uri _rest(String path) => Uri.parse('${BackendConfig.url}/rest/v1/$path');
+  static Uri _auth(String path) => Uri.parse('${BackendConfig.url}/auth/v1/$path');
+
+  static String _err(http.Response r) {
     try {
-      final row = await c.from('profiles').select('role').eq('id', uid!).maybeSingle();
-      return (row?['role'] as String?) ?? 'customer';
-    } catch (_) {
-      return 'customer';
+      final j = jsonDecode(utf8.decode(r.bodyBytes));
+      final m = j['msg'] ?? j['message'] ?? j['error_description'] ?? j['error'];
+      if (m != null) return m.toString();
+    } catch (_) {}
+    return 'HTTP ${r.statusCode}';
+  }
+
+  static Future<List<Map<String, dynamic>>> _list(String path) async {
+    final r = await http.get(_rest(path), headers: _h).timeout(const Duration(seconds: 20));
+    if (r.statusCode != 200) throw ApiError(_err(r));
+    final data = jsonDecode(utf8.decode(r.bodyBytes)) as List;
+    return data.cast<Map<String, dynamic>>();
+  }
+
+  static Future<void> _write(String method, String path, [Object? body]) async {
+    final headers = {..._hj, 'Prefer': 'return=minimal'};
+    http.Response r;
+    if (method == 'POST') {
+      r = await http.post(_rest(path), headers: headers, body: jsonEncode(body)).timeout(const Duration(seconds: 20));
+    } else if (method == 'PATCH') {
+      r = await http.patch(_rest(path), headers: headers, body: jsonEncode(body)).timeout(const Duration(seconds: 20));
+    } else {
+      r = await http.delete(_rest(path), headers: headers).timeout(const Duration(seconds: 20));
     }
+    if (r.statusCode >= 300) throw ApiError(_err(r));
+  }
+
+  // ============ الدخول ============
+  static Future<void> login(String email, String password) async {
+    final r = await http
+        .post(_auth('token?grant_type=password'),
+            headers: {'apikey': BackendConfig.anonKey, 'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email, 'password': password}))
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode >= 300) throw ApiError(_err(r));
+    final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    final user = j['user'] as Map<String, dynamic>?;
+    await Session.save(j['access_token'] as String, user?['id'] as String, user?['email'] as String?);
+  }
+
+  static Future<void> signup(String email, String password, String name, String phone) async {
+    final r = await http
+        .post(_auth('signup'),
+            headers: {'apikey': BackendConfig.anonKey, 'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email, 'password': password}))
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode >= 300) throw ApiError(_err(r));
+    final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    final token = j['access_token'] as String?;
+    final user = j['user'] as Map<String, dynamic>?;
+    if (token == null || user == null) {
+      throw ApiError('اتعمل الحساب، بس محتاج تأكيد الإيميل الأول. سجّل دخول بعد التأكيد.');
+    }
+    await Session.save(token, user['id'] as String, user['email'] as String?);
+    await ensureProfile(name: name, phone: phone);
+  }
+
+  static Future<void> logout() async {
+    try {
+      await http.post(_auth('logout'), headers: _hj).timeout(const Duration(seconds: 10));
+    } catch (_) {}
+    await Session.clear();
   }
 
   static Future<void> ensureProfile({String? name, String? phone}) async {
-    final user = c.auth.currentUser;
-    if (user == null) return;
+    if (Session.uid == null) return;
     try {
-      await c.from('profiles').insert({
-        'id': user.id,
+      await _write('POST', 'profiles', {
+        'id': Session.uid,
         'phone': (phone == null || phone.isEmpty) ? null : phone,
-        'name': (name == null || name.isEmpty) ? user.email : name,
+        'name': (name == null || name.isEmpty) ? Session.email : name,
       });
     } catch (_) {}
   }
 
+  static Future<String> myRole() async {
+    if (Session.uid == null) return 'customer';
+    try {
+      final rows = await _list('profiles?select=role&id=eq.${Session.uid}');
+      if (rows.isNotEmpty) return rows.first['role'] as String? ?? 'customer';
+    } catch (_) {}
+    return 'customer';
+  }
+
+  // ============ المحلات ============
   static Future<List<Map<String, dynamic>>> myStores() async {
-    if (uid == null) return [];
-    final rows = await c.from('stores').select().eq('owner_id', uid!).order('name');
-    return rows.cast<Map<String, dynamic>>();
+    if (Session.uid == null) return [];
+    return _list('stores?select=*&owner_id=eq.${Session.uid}&order=name');
   }
 
-  static Future<List<Map<String, dynamic>>> freeStores() async {
-    final rows = await c.from('stores').select().filter('owner_id', 'is', null).order('name');
-    return rows.cast<Map<String, dynamic>>();
-  }
+  static Future<List<Map<String, dynamic>>> freeStores() async =>
+      _list('stores?select=*&owner_id=is.null&order=name');
 
-  static Future<void> claimStore(String storeId) async {
-    if (uid == null) return;
-    await c.from('stores').update({'owner_id': uid}).eq('id', storeId);
-  }
+  static Future<void> claimStore(String storeId) =>
+      _write('PATCH', 'stores?id=eq.$storeId', {'owner_id': Session.uid});
 
-  static Future<List<Map<String, dynamic>>> allStores() async {
-    final rows = await c.from('stores').select().order('name');
-    return rows.cast<Map<String, dynamic>>();
-  }
-
-  static Future<List<Map<String, dynamic>>> ordersForStores(List<String> storeIds) async {
-    if (storeIds.isEmpty) return [];
-    final rows = await c
-        .from('orders')
-        .select()
-        .inFilter('store_id', storeIds)
-        .order('created_at', ascending: false)
-        .limit(100);
-    return rows.cast<Map<String, dynamic>>();
-  }
-
-  static Future<List<Map<String, dynamic>>> allOrders() async {
-    final rows = await c.from('orders').select().order('created_at', ascending: false).limit(200);
-    return rows.cast<Map<String, dynamic>>();
-  }
-
-  static Future<List<Map<String, dynamic>>> orderItems(String orderId) async {
-    final rows = await c.from('order_items').select().eq('order_id', orderId);
-    return rows.cast<Map<String, dynamic>>();
-  }
-
-  static Future<void> setStatus(String orderId, String status) async {
-    await c.from('orders').update({'status': status}).eq('id', orderId);
-  }
-
-  static Future<List<Map<String, dynamic>>> itemsOf(String storeId) async {
-    final rows = await c.from('items').select().eq('store_id', storeId).order('name');
-    return rows.cast<Map<String, dynamic>>();
-  }
-
-  static Future<void> saveItem({
-    String? id,
-    required String storeId,
-    required String name,
-    String? description,
-    required int price,
-    required String unit,
-    required bool available,
-  }) async {
-    final data = {
-      'store_id': storeId,
-      'name': name,
-      'description': description,
-      'price': price,
-      'unit': unit,
-      'is_available': available,
-    };
-    if (id == null) {
-      await c.from('items').insert(data);
-    } else {
-      await c.from('items').update(data).eq('id', id);
-    }
-  }
-
-  static Future<void> deleteItem(String id) async {
-    await c.from('items').delete().eq('id', id);
-  }
+  static Future<List<Map<String, dynamic>>> allStores() => _list('stores?select=*&order=name');
 
   static Future<void> addStore({
     required String name,
@@ -134,24 +188,71 @@ class Api {
     required int fee,
     required int minOrder,
     String? prepTime,
-  }) async {
-    await c.from('stores').insert({
+  }) =>
+      _write('POST', 'stores', {
+        'name': name,
+        'category': category,
+        'phone': (phone == null || phone.isEmpty) ? null : phone,
+        'address': (address == null || address.isEmpty) ? null : address,
+        'delivery_fee': fee,
+        'min_order': minOrder,
+        'prep_time': prepTime,
+        'is_open': true,
+      });
+
+  static Future<void> setOpen(String id, bool open) =>
+      _write('PATCH', 'stores?id=eq.$id', {'is_open': open});
+
+  static Future<void> deleteStore(String id) => _write('DELETE', 'stores?id=eq.$id');
+
+  // ============ الطلبات ============
+  static Future<List<Map<String, dynamic>>> ordersForStores(List<String> storeIds) async {
+    if (storeIds.isEmpty) return [];
+    return _list('orders?select=*&store_id=in.(${storeIds.join(',')})&order=created_at.desc&limit=100');
+  }
+
+  static Future<List<Map<String, dynamic>>> allOrders() =>
+      _list('orders?select=*&order=created_at.desc&limit=200');
+
+  static Future<List<Map<String, dynamic>>> orderItems(String orderId) =>
+      _list('order_items?select=*&order_id=eq.$orderId');
+
+  static Future<Map<String, List<Map<String, dynamic>>>> orderLines(List<String> ids) async {
+    if (ids.isEmpty) return {};
+    final rows = await _list('order_items?select=*&order_id=in.(${ids.join(',')})');
+    final grouped = <String, List<Map<String, dynamic>>>{};
+    for (final r in rows) {
+      grouped.putIfAbsent(r['order_id'].toString(), () => []).add(r);
+    }
+    return grouped;
+  }
+
+  static Future<void> setStatus(String orderId, String status) =>
+      _write('PATCH', 'orders?id=eq.$orderId', {'status': status});
+
+  // ============ الأصناف ============
+  static Future<List<Map<String, dynamic>>> itemsOf(String storeId) =>
+      _list('items?select=*&store_id=eq.$storeId&order=name');
+
+  static Future<void> saveItem({
+    String? id,
+    required String storeId,
+    required String name,
+    String? description,
+    required int price,
+    required String unit,
+    required bool available,
+  }) {
+    final data = {
+      'store_id': storeId,
       'name': name,
-      'category': category,
-      'phone': phone,
-      'address': address,
-      'delivery_fee': fee,
-      'min_order': minOrder,
-      'prep_time': prepTime,
-      'is_open': true,
-    });
+      'description': description,
+      'price': price,
+      'unit': unit,
+      'is_available': available,
+    };
+    return id == null ? _write('POST', 'items', data) : _write('PATCH', 'items?id=eq.$id', data);
   }
 
-  static Future<void> setOpen(String id, bool open) async {
-    await c.from('stores').update({'is_open': open}).eq('id', id);
-  }
-
-  static Future<void> deleteStore(String id) async {
-    await c.from('stores').delete().eq('id', id);
-  }
+  static Future<void> deleteItem(String id) => _write('DELETE', 'items?id=eq.$id');
 }
