@@ -23,9 +23,12 @@ class _DashboardState extends State<Dashboard> {
   List<Map<String, dynamic>> allOrders = [];
   List<Map<String, dynamic>> items = [];
   Map<String, List<Map<String, dynamic>>> orderLines = {};
+  Map<String, String> customerNames = {};
   String? storeId;
+  bool blocked = false;
 
   bool get isOwner => role == 'owner';
+  bool get isCourier => role == 'courier';
 
   @override
   void initState() {
@@ -40,13 +43,19 @@ class _DashboardState extends State<Dashboard> {
     });
     try {
       role = await Api.myRole();
+      blocked = await Api.iAmBlocked();
+      if (blocked) return;
       myStores = await Api.myStores();
       freeStores = await Api.freeStores();
       if (myStores.isNotEmpty && (storeId == null || !myStores.any((s) => s['id'] == storeId))) {
         storeId = myStores.first['id'] as String;
       }
-      await _loadOrders();
-      await _loadItems();
+      if (isCourier) {
+        orders = await Api.courierOrders();
+      } else {
+        await _loadOrders();
+        await _loadItems();
+      }
       if (isOwner) {
         allStores = await Api.allStores();
         allOrders = await Api.allOrders();
@@ -67,6 +76,9 @@ class _DashboardState extends State<Dashboard> {
     orders = await Api.ordersForStores([storeId!]);
     final ids = orders.map((o) => o['id'].toString()).toList();
     orderLines = await Api.orderLines(ids);
+    final wanted = ids.take(25).toList();
+    final got = await Future.wait(wanted.map((id) async => MapEntry(id, await Api.customerName(id))));
+    customerNames = {for (final e in got) if (e.value != null) e.key: e.value!};
   }
 
   Future<void> _loadItems() async {
@@ -92,10 +104,41 @@ class _DashboardState extends State<Dashboard> {
   @override
   Widget build(BuildContext context) {
     final tabs = <MapEntry<String, String>>[
-      const MapEntry('orders', 'الطلبات'),
-      const MapEntry('items', 'الأصناف'),
+      if (!isCourier) const MapEntry('orders', 'الطلبات'),
+      if (isCourier) const MapEntry('courier', 'طلبات التوصيل'),
+      if (!isCourier) const MapEntry('items', 'الأصناف'),
       if (isOwner) const MapEntry('owner', 'لوحة المالك'),
     ];
+    if (blocked) {
+      return Scaffold(
+        appBar: AppBar(backgroundColor: brand, foregroundColor: Colors.white, title: const Text('مشوار — المحلات')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.block, size: 56, color: Color(0xFFB3261E)),
+                const SizedBox(height: 14),
+                const Text('حسابك موقوف', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                const Text('الحساب ده متوقف من إدارة التطبيق. كلّم خدمة العملاء لو في مشكلة.',
+                    textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: Color(0xFF5B6B63))),
+                const SizedBox(height: 18),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: brand),
+                  onPressed: () async {
+                    await Api.logout();
+                    widget.onLogout();
+                  },
+                  child: const Text('خروج'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         backgroundColor: brand,
@@ -184,6 +227,7 @@ class _DashboardState extends State<Dashboard> {
 
   Widget _body() {
     if (isOwner && tab == 'owner') return _ownerTab();
+    if (tab == 'courier') return _courierTab();
     if (tab == 'items') return _itemsTab();
     return _ordersTab();
   }
@@ -300,6 +344,40 @@ class _DashboardState extends State<Dashboard> {
             if ((o['notes']?.toString() ?? '').isNotEmpty)
               Text('ملاحظات: ${o['notes']}',
                   style: const TextStyle(fontSize: 12.5, color: Color(0xFF5B6B63))),
+            if (customerNames[o['id'].toString()] != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text('العميل: ${customerNames[o['id'].toString()]}',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: brandDark)),
+              ),
+            if ((o['custom_request']?.toString() ?? '').isNotEmpty)
+              Container(
+                margin: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF4E5),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFF0C88A)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('طلب خارج الموجود',
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF8A5A12))),
+                    const SizedBox(height: 3),
+                    Text(o['custom_request'].toString(), style: const TextStyle(fontSize: 13.5)),
+                    if (status == 'received' || status == 'preparing')
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton(
+                          onPressed: () => _customPriceDialog(o['id'].toString(), o['custom_request'].toString()),
+                          child: const Text('حدد سعر للطلب الحر (اختياري)',
+                              style: TextStyle(fontSize: 12.5, color: brand)),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
@@ -498,6 +576,132 @@ class _DashboardState extends State<Dashboard> {
     );
   }
 
+  // ================= الدليفري =================
+  Future<void> _courierLoad() async {
+    final rows = await Api.courierOrders();
+    setState(() {
+      orders = rows;
+      allOrders = rows;
+    });
+  }
+
+  Widget _courierTab() {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text('طلبات جاهزة للتوصيل',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: brandDark)),
+              ),
+              IconButton(onPressed: _courierLoad, icon: const Icon(Icons.refresh)),
+            ],
+          ),
+        ),
+        Expanded(
+          child: orders.isEmpty
+              ? const Center(child: Text('مفيش طلبات متاحة دلوقتي', style: TextStyle(color: Color(0xFF5B6B63))))
+              : ListView.builder(
+                  padding: const EdgeInsets.all(14),
+                  itemCount: orders.length,
+                  itemBuilder: (c, i) {
+                    final o = orders[i];
+                    final id = o['id'].toString();
+                    final mine = o['courier_id'] != null && o['courier_id'].toString() == Session.uid;
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Text('#${o['code']}', style: const TextStyle(fontWeight: FontWeight.w800, color: brandDark)),
+                                const SizedBox(width: 8),
+                                _chip(o['status'] as String? ?? 'received'),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text('${o['address'] ?? ''}  •  ${o['phone'] ?? ''}',
+                                style: const TextStyle(fontSize: 12.5, color: Color(0xFF5B6B63))),
+                            Text('الإجمالي: ${o['total']} ج  •  كاش عند التسليم',
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 10),
+                            Wrap(spacing: 8, children: [
+                              if (!mine)
+                                _btn('استلم الطلب', () async {
+                                  await Api.takeOrder(id, courierName: Session.email);
+                                  await _courierLoad();
+                                }),
+                              if (mine) ...[
+                                _btn('تم التسليم', () async {
+                                  await Api.setStatus(id, 'delivered');
+                                  await _courierLoad();
+                                }),
+                                _btn('سيب الطلب', () async {
+                                  await Api.releaseOrder(id);
+                                  await _courierLoad();
+                                }, danger: true),
+                              ],
+                            ]),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _customPriceDialog(String orderId, String name) async {
+    final price = TextEditingController();
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('سعر الطلب الحر'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(name, style: const TextStyle(fontSize: 13.5)),
+            const SizedBox(height: 10),
+            TextField(
+              controller: price,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'السعر (جنيه)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: brand),
+            onPressed: () async {
+              final p = int.tryParse(price.text.trim());
+              if (p == null) {
+                _snack('اكتب سعر صحيح');
+                return;
+              }
+              try {
+                await Api.addCustomPrice(orderId, name, p);
+                Navigator.pop(ctx);
+                await _loadOrders();
+                setState(() {});
+              } catch (e) {
+                _snack('ماحصلش: $e');
+              }
+            },
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ================= لوحة المالك =================
   Widget _ownerTab() {
     return ListView(
@@ -523,7 +727,8 @@ class _DashboardState extends State<Dashboard> {
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
               title: Text(s['name'] as String? ?? ''),
-              subtitle: Text('${categoryLabels[s['category']] ?? ''}  •  ${s['delivery_fee']} ج توصيل'),
+              subtitle: Text(
+                  '${categoryLabels[s['category']] ?? ''}  •  ${s['delivery_fee']} ج توصيل  •  عمولة ${s['commission_pct'] ?? 10}%  •  ${s['is_active'] == false ? 'موقوف' : 'شغال'}'),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
