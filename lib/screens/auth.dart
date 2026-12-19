@@ -121,6 +121,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
                       const Text('رقم الموبايل', style: _label),
                       const SizedBox(height: 6),
                       TextField(
+                        key: const ValueKey('phone'),
                         controller: _phone,
                         keyboardType: TextInputType.phone,
                         textDirection: TextDirection.ltr,
@@ -131,6 +132,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
                       const Text('الكود', style: _label),
                       const SizedBox(height: 6),
                       TextField(
+                        key: const ValueKey('code'),
                         controller: _code,
                         keyboardType: TextInputType.number,
                         textAlign: TextAlign.center,
@@ -142,7 +144,11 @@ class _PhoneScreenState extends State<PhoneScreen> {
                       const Text('الاسم', style: _label),
                       const SizedBox(height: 6),
                       TextField(
+                        key: const ValueKey('name'),
                         controller: _name,
+                        keyboardType: TextInputType.name,
+                        textCapitalization: TextCapitalization.words,
+                        textInputAction: TextInputAction.done,
                         decoration: const InputDecoration(hintText: 'مثال: محمود خليفه'),
                       ),
                     ],
