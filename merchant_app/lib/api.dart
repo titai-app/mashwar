@@ -438,6 +438,21 @@ class Api {
     }
   }
 
+  /// التاجر يفتح/يقفل محله بنفسه بعد الموافقة.
+  static Future<Map<String, dynamic>> merchantStoreOpen(bool open) async {
+    try {
+      return await _appRpc('merchant_set_store_open', {'p_open': open});
+    } on ApiError {
+      return {'result': 'unavailable'};
+    }
+  }
+
+  /// حالة المحل (مفتوح/مقفول) — قراءة عامة
+  static Future<Map<String, dynamic>?> storeById(String id) async {
+    final rows = await _list('stores?select=id,name,is_open&id=eq.$id&limit=1');
+    return rows.isEmpty ? null : rows.first;
+  }
+
   /// إنشاء محل للتاجر نفسه بعد التسجيل (بيتولد مقفول لحد ما المالك يفتحه).
   static Future<Map<String, dynamic>> merchantCreateStore({
     required String name,
