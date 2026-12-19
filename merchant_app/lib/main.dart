@@ -35,7 +35,46 @@ class MerchantApp extends StatelessWidget {
         scaffoldBackgroundColor: const Color(0xFFF7FAF8),
         colorScheme: ColorScheme.fromSeed(seedColor: brand, primary: brand),
       ),
-      home: const Root(),
+      home: const Splash(),
+    );
+  }
+}
+
+class Splash extends StatefulWidget {
+  const Splash({super.key});
+  @override
+  State<Splash> createState() => _SplashState();
+}
+
+class _SplashState extends State<Splash> {
+  @override
+  void initState() {
+    super.initState();
+    Future.delayed(const Duration(milliseconds: 1300), () {
+      if (mounted) setState(() => _done = true);
+    });
+  }
+
+  bool _done = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_done) return const Root();
+    return const Scaffold(
+      backgroundColor: Color(0xFF1F2937),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image(image: AssetImage('assets/logo.png'), width: 128, height: 128),
+            SizedBox(height: 18),
+            Text('مشوار المحلات',
+                style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+            SizedBox(height: 6),
+            Text('سيدي سالم', style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 13)),
+          ],
+        ),
+      ),
     );
   }
 }
