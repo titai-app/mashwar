@@ -737,8 +737,8 @@ class _TrackScreenState extends State<TrackScreen> {
             ),
             child: Text(
               live == null
-                  ? 'التتبع في النسخة دي بيتحرك لوحده للعرض. مع السيرفر هيبقى من المحل والدليفري فعليًا.'
-                  : 'التتبع بيتحدّث من السيرفر كل ثانية بثانية — الحالة والإجمالي من المحل والدليفري.',
+                  ? 'التتبع بيتحدّث لوحده لحد ما الطلب يوصلك.'
+                  : 'التتبع بيتحدّث لحظة بلحظة لحد ما طلبك يوصلك.',
               style: TextStyle(fontSize: 11.5, color: Color(0xFF3F6353), fontWeight: FontWeight.w600, height: 1.5),
             ),
           ),
