@@ -77,6 +77,13 @@ bool isFullName(String raw) {
           return;
         }
         if (role == 'courier') {
+          setState(() {
+            busy = false;
+            error = 'تسجيل الدليفري محتاج تأكيد الرقم، وده هيتفتح قريب. كلّمنا على واتساب ونعملك الحساب.';
+          });
+          return;
+        }
+        if (false) {
           await Api.signupCourier(
               email.text.trim(), pass.text, name.text.trim(), phone.text.trim(), address.text.trim());
         } else {
@@ -94,6 +101,19 @@ bool isFullName(String raw) {
         // نفس الحساب بيشتغل كمان بالرقم + كلمة السر
         await Api.registerPhoneAccount(
             name.text.trim(), phone.text.trim(), pass.text, role == 'courier' ? 'courier' : 'merchant', photoUrl);
+      } else if (role == 'courier') {
+        final d = await Api.loginWithPhone(phone.text.trim(), pass.text);
+        if (d['result'] != 'ok') {
+          setState(() {
+            busy = false;
+            error = switch (d['result']) {
+              'bad_credentials' => 'الرقم أو كلمة السر غلط.',
+              'locked' => 'محاولات كتير. استنى ٥ دقايق.',
+              _ => 'مش قادرين ندخل دلوقتي. جرّب تاني.',
+            };
+          });
+          return;
+        }
       } else {
         await Api.login(email.text.trim(), pass.text);
       }
