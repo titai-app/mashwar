@@ -25,6 +25,7 @@ class _DashboardState extends State<Dashboard> {
   Map<String, List<Map<String, dynamic>>> orderLines = {};
   Map<String, String> customerNames = {};
   List<Map<String, dynamic>> report = [];
+  List<Map<String, dynamic>> pendingCouriers = [];
   String? storeId;
   bool blocked = false;
 
@@ -64,6 +65,11 @@ class _DashboardState extends State<Dashboard> {
           report = await Api.dailyReport();
         } catch (_) {
           report = [];
+        }
+        try {
+          pendingCouriers = await Api.pendingCouriers();
+        } catch (_) {
+          pendingCouriers = [];
         }
       }
     } catch (e) {
@@ -766,6 +772,36 @@ class _DashboardState extends State<Dashboard> {
             ),
           );
         }),
+        const SizedBox(height: 18),
+        const Text('حسابات دليفري مستنية موافقة',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: brandDark)),
+        const SizedBox(height: 8),
+        if (pendingCouriers.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 6),
+            child: Text('مفيش حسابات مستنية', style: TextStyle(color: Color(0xFF5B6B63), fontSize: 12.5)),
+          )
+        else
+          ...pendingCouriers.map((c) => Card(
+                margin: const EdgeInsets.only(bottom: 6),
+                child: ListTile(
+                  title: Text(c['name']?.toString() ?? 'دليفري'),
+                  subtitle: Text('${c['phone'] ?? ''}  •  ${c['address'] ?? ''}',
+                      style: const TextStyle(fontSize: 12)),
+                  trailing: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: brand),
+                    onPressed: () async {
+                      try {
+                        await Api.approveAccount(c['id'].toString(), true);
+                        await _load();
+                      } catch (e) {
+                        _snack('ماحصلش: $e');
+                      }
+                    },
+                    child: const Text('موافقة'),
+                  ),
+                ),
+              )),
         const SizedBox(height: 18),
         const Text('التقرير اليومي', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: brandDark)),
         const SizedBox(height: 8),
