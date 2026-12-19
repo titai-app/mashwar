@@ -447,9 +447,21 @@ class Api {
     }
   }
 
+  /// تعديل اسم المحل وعنوانه من التاجر
+  static Future<Map<String, dynamic>> merchantUpdateStore({
+    required String name,
+    String? address,
+  }) async {
+    try {
+      return await _appRpc('merchant_update_store', {'p_name': name, 'p_address': address});
+    } on ApiError {
+      return {'result': 'unavailable'};
+    }
+  }
+
   /// حالة المحل (مفتوح/مقفول) — قراءة عامة
   static Future<Map<String, dynamic>?> storeById(String id) async {
-    final rows = await _list('stores?select=id,name,is_open&id=eq.$id&limit=1');
+    final rows = await _list('stores?select=id,name,address,is_open&id=eq.$id&limit=1');
     return rows.isEmpty ? null : rows.first;
   }
 
