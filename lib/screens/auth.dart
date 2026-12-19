@@ -43,6 +43,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
   bool _signup = false; // جوه مسار حساب جديد أو استعادة كلمة السر
   bool _reset = false; // استعادة كلمة سر لحساب موجود
   String? _verificationId;
+  String? _ticket; // تذكرة تحقق الرقم (١٥ دقيقة)
   bool _busy = false;
   bool _showPass = false;
   String? _error;
@@ -85,6 +86,18 @@ class _PhoneScreenState extends State<PhoneScreen> {
   }
 
   // ---------------- الدخول بكلمة السر ----------------
+  /// بنجيب تذكرة التحقق من دالة Edge بعد ما Firebase يأكد الرقم.
+  Future<String?> _fetchTicket() async {
+    try {
+      final u = fb.FirebaseAuth.instance.currentUser;
+      final idToken = await u?.getIdToken();
+      if (idToken == null) return null;
+      return Backend.verifyPhone(idToken);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _login() async {
     final p = _normalize(_phone.text);
     if (!RegExp(r'^01[0-9]{9}$').hasMatch(p)) {
@@ -112,10 +125,8 @@ class _PhoneScreenState extends State<PhoneScreen> {
     }
     setState(() {
       _error = switch (r) {
-        'bad_password' => 'كلمة السر غلط. جرّب تاني.',
-        'not_found' => 'مفيش حساب بالرقم ده. اضغط «حساب جديد».',
+        'bad_credentials' => 'الرقم أو كلمة السر غلط.',
         'locked' => 'جرّبنا كتير. استنى ٥ دقايق وجرّب تاني.',
-        'incomplete' => 'حسابك ناقص بيانات. كمّله من «حساب جديد».',
         _ => 'مش قادرين ندخل دلوقتي. جرّب تاني بعد شوية.',
       };
     });
@@ -134,13 +145,6 @@ class _PhoneScreenState extends State<PhoneScreen> {
       _reset = reset;
       _error = null;
     });
-    if (demoPhones.contains(p)) {
-      setState(() {
-        _channel = 'sms';
-        _stage = 'code';
-      });
-      return;
-    }
     await _sendSms(p);
   }
 
@@ -240,26 +244,31 @@ class _PhoneScreenState extends State<PhoneScreen> {
       _busy = true;
       _error = null;
     });
-    void done() {
+    Future<void> done() async {
+      final t = await _fetchTicket();
       if (!mounted) return;
+      if (t == null) {
+        setState(() {
+          _busy = false;
+          _error = 'الرقم اتأكد عندك، بس مش قادرين نأخد تصريح التسجيل دلوقتي. جرّب تاني بعد شوية.';
+        });
+        return;
+      }
       setState(() {
+        _ticket = t;
         _busy = false;
         _stage = _reset ? 'password' : 'name';
       });
     }
 
     if (_channel == 'sms') {
-      if (demoPhones.contains(_phone.text) && code == AppState.demoCode) {
-        done();
-        return;
-      }
       try {
         final cred = fb.PhoneAuthProvider.credential(
           verificationId: _verificationId ?? '',
           smsCode: code,
         );
         await fb.FirebaseAuth.instance.signInWithCredential(cred);
-        done();
+        await done();
       } catch (e) {
         setState(() {
           _busy = false;
@@ -284,7 +293,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
         });
         return;
       }
-      done();
+      await done();
     } catch (e) {
       setState(() {
         _busy = false;
@@ -304,8 +313,18 @@ class _PhoneScreenState extends State<PhoneScreen> {
       _error = null;
     });
 
+    final ticket = _ticket ?? '';
+    if (ticket.isEmpty) {
+      setState(() {
+        _busy = false;
+        _error = 'محتاجين نتأكد من رقمك تاني. ارجع وجرّب.';
+      });
+      return;
+    }
+
     if (_reset) {
-      final res = await Backend.accountSetPassword(phone: phone, password: _pass.text);
+      final res = await Backend.accountSetPassword(
+          phone: phone, newPassword: _pass.text, verifyTicket: ticket);
       if (!mounted) return;
       setState(() => _busy = false);
       if (res?['result']?.toString() == 'ok') {
@@ -321,6 +340,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
       phone: phone,
       name: name,
       password: _pass.text,
+      verifyTicket: ticket,
     );
     if (!mounted) return;
     setState(() => _busy = false);
@@ -334,8 +354,8 @@ class _PhoneScreenState extends State<PhoneScreen> {
       _backToAuth('الرقم ده عليه حساب قبل كده. ادخل بكلمة السر.');
       return;
     }
-    if (r == 'device_used') {
-      _backToAuth('الجهاز ده عليه حساب قبل كده. ادخل بحسابك.');
+    if (r == 'phone_not_verified') {
+      _backToAuth('محتاجين نتأكد من الرقم تاني. جرّب من الأول.');
       return;
     }
     setState(() => _error = r == 'bad_name'
@@ -409,20 +429,6 @@ class _PhoneScreenState extends State<PhoneScreen> {
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 13, color: muted, fontWeight: FontWeight.w600)),
               const SizedBox(height: 12),
-              if (demoPhones.contains(_phone.text) && _stage != 'auth')
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF7FBF8),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFD9E8DE)),
-                  ),
-                  child: const Text(
-                    'رقم تجريبي — الكود 1234 من غير رسالة',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 11.5, color: Color(0xFF3F6353), fontWeight: FontWeight.w700),
-                  ),
-                ),
               const SizedBox(height: 20),
               Container(
                 padding: const EdgeInsets.all(14),
