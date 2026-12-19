@@ -311,13 +311,19 @@ class _SignupScreenState extends State<SignupScreen> {
               children: [
                 const Icon(Icons.check_circle_outline, size: 56, color: brand),
                 const SizedBox(height: 14),
-                const Text('تم إنشاء حسابك، مستني موافقة صاحب التطبيق',
+                Text(
+                    role == 'merchant'
+                        ? 'محلك اتسجل ومستني موافقة صاحب التطبيق'
+                        : 'تم إنشاء حسابك، مستني موافقة صاحب التطبيق',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: brandDark)),
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: brandDark)),
                 const SizedBox(height: 8),
-                const Text('أول ما تتم الموافقة، هتقدر تدخل وتشوف شغلك عادي.',
+                Text(
+                    role == 'merchant'
+                        ? 'بعد الموافقة هتقدر تفتح محلك وتستقبل طلبات.'
+                        : 'أول ما تتم الموافقة، هتقدر تدخل وتشوف المشاوير.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: Color(0xFF6B7280), height: 1.7)),
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280), height: 1.7)),
                 if (error != null) ...[
                   const SizedBox(height: 10),
                   Text(error!,
