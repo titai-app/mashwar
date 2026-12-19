@@ -1,4 +1,4 @@
-build: 13
-commit: b3060b3008bb2b32a0f7b90edf877bd432d406e3
-date: 2026-12-19 05:44 UTC
+build: 25
+commit: 3476a3d817fe6ac582850a32a9f81418062be9b4
+date: 2026-12-19 07:42 UTC
 size: 22M
