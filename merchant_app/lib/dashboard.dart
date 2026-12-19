@@ -676,6 +676,15 @@ class _DashboardState extends State<Dashboard> {
                         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                     Text('${a['phone']} · ${a['role']}',
                         style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                    Builder(builder: (_) {
+                      final mine = storesList.firstWhere(
+                        (st) => (st['owner_phone'] ?? '') == (a['phone'] ?? ''),
+                        orElse: () => const {},
+                      );
+                      if (mine.isEmpty) return const SizedBox.shrink();
+                      return Text('المحل: ${mine['name']}',
+                          style: const TextStyle(fontSize: 12, color: Color(0xFFB45309), fontWeight: FontWeight.w700));
+                    }),
                   ],
                 ),
               ),
