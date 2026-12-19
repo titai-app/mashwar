@@ -50,13 +50,19 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       final d = await Api.loginWithPhone(p, pass.text);
-      if (d['result'] != 'ok') {
+      final r = d['result']?.toString();
+      if (r == 'pending_approval') {
+        // التوكن اتحفظ، والداشبورد هيعرض شاشة «مستني الموافقة»
+        widget.onDone();
+        return;
+      }
+      if (r != 'ok') {
         setState(() {
           busy = false;
-          error = switch (d['result']) {
+          error = switch (r) {
             'bad_credentials' => 'الرقم أو كلمة السر غلط.',
             'locked' => 'محاولات كتير. استنى ٥ دقايق.',
-            'password_not_set' => 'الحساب ده لسه مفيش له كلمة سر.',
+            'password_not_set' => 'كلمة السر مش متظبطة، كلّم صاحب التطبيق.',
             _ => 'مش قادرين ندخل دلوقتي. جرّب تاني.',
           };
         });
