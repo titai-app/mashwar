@@ -114,7 +114,8 @@ class Backend {
     }
   }
 
-  /// بيقرأ المحلات وأصنافها من القاعدة. بيرجع false لو حصل خطأ.  static Future<bool> refreshStores() async {
+  /// بيقرأ المحلات وأصنافها من القاعدة. بيرجع false لو حصل خطأ.
+  static Future<bool> refreshStores() async {
     if (!enabled) return false;
     try {
       final res = await http
