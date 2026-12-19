@@ -19,6 +19,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool busy = false;
   bool show = false;
   String? error;
+  String? rawError;
 
   @override
   void dispose() {
@@ -59,6 +60,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (r != 'ok') {
         setState(() {
           busy = false;
+          rawError = 'account_login → $r';
           error = switch (r) {
             'bad_credentials' => 'الرقم أو كلمة السر غلط.',
             'locked' => 'محاولات كتير. استنى ٥ دقايق.',
@@ -73,6 +75,7 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() {
         busy = false;
         error = e.message;
+        rawError = e.message;
       });
     } catch (e) {
       setState(() {
@@ -128,6 +131,12 @@ class _LoginScreenState extends State<LoginScreen> {
                   Text(error!,
                       style: const TextStyle(
                           fontSize: 12.5, color: Color(0xFFB91C1C), fontWeight: FontWeight.w700)),
+                ],
+                if (rawError != null) ...[
+                  const SizedBox(height: 4),
+                  Text(rawError!,
+                      style: const TextStyle(fontSize: 9.5, color: Color(0xFF9CA3AF)),
+                      textDirection: TextDirection.ltr),
                 ],
                 const SizedBox(height: 16),
                 FilledButton(
