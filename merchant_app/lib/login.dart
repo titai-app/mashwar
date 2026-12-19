@@ -21,6 +21,16 @@ class _LoginScreenState extends State<LoginScreen> {
   bool busy = false;
   String? error;
 
+/// اسم ثلاثي: ٣ مقاطع على الأقل، حروف عربية أو إنجليزية بس.
+bool isFullName(String raw) {
+  final t = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (t.isEmpty) return false;
+  final parts = t.split(' ');
+  if (parts.length < 3) return false;
+  if (!RegExp(r'^[\u0621-\u064Aa-zA-Z ]+$').hasMatch(t)) return false;
+  return parts.every((p) => p.length >= 2);
+}
+
   Future<void> _submit() async {
     setState(() {
       busy = true;
@@ -28,12 +38,29 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       if (signup) {
+        if (!isFullName(name.text)) {
+          setState(() {
+            busy = false;
+            error = 'اكتب اسم ثلاثي (٣ مقاطع على الأقل، حروف بس، من غير أرقام).';
+          });
+          return;
+        }
+        if (role == 'courier' && address.text.trim().isEmpty) {
+          setState(() {
+            busy = false;
+            error = 'اكتب عنوانك (المنطقة).';
+          });
+          return;
+        }
         if (role == 'courier') {
           await Api.signupCourier(
               email.text.trim(), pass.text, name.text.trim(), phone.text.trim(), address.text.trim());
         } else {
           await Api.signup(email.text.trim(), pass.text, name.text.trim(), phone.text.trim());
         }
+        // نفس الحساب بيشتغل كمان بالرقم + كلمة السر
+        await Api.registerPhoneAccount(
+            name.text.trim(), phone.text.trim(), pass.text, role == 'courier' ? 'courier' : 'merchant');
       } else {
         await Api.login(email.text.trim(), pass.text);
       }
