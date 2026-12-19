@@ -220,7 +220,7 @@ class _DashboardState extends State<Dashboard> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
-                  color: _statusColor(status).withValues(alpha: 0.12),
+                  color: _statusColor(status).withOpacity(0.12),
                   borderRadius: BorderRadius.circular(99),
                 ),
                 child: Text(_statusAr(status),
