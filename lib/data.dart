@@ -48,6 +48,9 @@ class Category {
   const Category(this.id, this.name, this.icon, this.tint);
 }
 
+/// رقم خدمة العملاء على واتساب — مكان واحد بس، يتغير هنا.
+const String supportWhatsapp = '';
+
 const brand = Color(0xFF2F7D5D);
 const brandDark = Color(0xFF235F45);
 const brandSoft = Color(0xFFEAF4EF);
