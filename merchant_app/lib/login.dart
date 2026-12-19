@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'signup.dart';
 import 'config.dart';
 
 /// دخول المحلات وصاحب التطبيق والدليفري: رقم + كلمة سر.
@@ -133,8 +134,18 @@ class _LoginScreenState extends State<LoginScreen> {
                       : const Text('دخول'),
                 ),
                 const SizedBox(height: 14),
+                OutlinedButton(
+                  onPressed: busy ? null : () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => SignupScreen(onDone: widget.onDone)),
+                    );
+                    if (mounted) widget.onDone();
+                  },
+                  child: const Text('حساب جديد (محل أو مندوب)'),
+                ),
+                const SizedBox(height: 10),
                 const Text(
-                  'الحسابات الجديدة بتتعمل من صاحب التطبيق: بيسجّل رقمك ويبعتلك كلمة السر.',
+                  'الحسابات الجديدة بتتعمل هنا، وبتفضل مستنية موافقة صاحب التطبيق.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: Color(0xFF6B7280), height: 1.6),
                 ),
