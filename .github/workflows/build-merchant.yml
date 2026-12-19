@@ -1,0 +1,120 @@
+name: build-merchant-apk
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'merchant_app/lib/**'
+      - 'merchant_app/pubspec.yaml'
+      - 'tools/**'
+      - '.github/workflows/build-merchant.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-merchant-main
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.24.5'
+          cache: true
+
+      # سكافولد أندرويد في مجلد منفصل، وبنسخ منه android بس — عشان flutter create ما يكتبش فوق lib/.
+      - name: Scaffold Android platform files
+        run: |
+          set -e
+          rm -rf /tmp/mbuild /tmp/mscaffold
+          mkdir -p /tmp/mbuild
+          cp -r merchant_app/lib /tmp/mbuild/lib
+          cp merchant_app/pubspec.yaml /tmp/mbuild/pubspec.yaml
+          flutter create --platforms=android --project-name mashwar_merchant --org com.mashwar --no-pub /tmp/mscaffold
+          cp -r /tmp/mscaffold/android /tmp/mbuild/android
+          ls /tmp/mbuild
+
+      - name: Verify app sources survived
+        run: |
+          set -e
+          head -3 /tmp/mbuild/lib/main.dart
+          grep -q "MerchantApp" /tmp/mbuild/lib/main.dart
+          echo "OK: merchant sources intact"
+
+      - name: App icon and Arabic label
+        run: |
+          set -e
+          pip install --quiet pillow
+          python tools/make_icon.py /tmp/mbuild/android/app/src/main/res
+          sed -i 's/android:label="mashwar_merchant"/android:label="مشوار - المحلات"/' /tmp/mbuild/android/app/src/main/AndroidManifest.xml
+          grep -n 'android:label' /tmp/mbuild/android/app/src/main/AndroidManifest.xml
+
+      - name: Dependencies
+        working-directory: /tmp/mbuild
+        run: flutter pub get
+
+      - name: Build release APK
+        working-directory: /tmp/mbuild
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -e
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "WARNING: Supabase secrets missing"
+          else
+            echo "Supabase config present: url length ${#SUPABASE_URL}, key length ${#SUPABASE_ANON_KEY}"
+          fi
+          ARGS="--dart-define=SUPABASE_URL=$SUPABASE_URL --dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+          for i in 1 2 3; do
+            if flutter build apk --release $ARGS; then exit 0; fi
+            echo "attempt $i failed — retrying in 40s"
+            sleep 40
+          done
+          exit 1
+
+      - name: Verify server config is inside the APK
+        run: |
+          set -e
+          APK=/tmp/mbuild/build/app/outputs/flutter-apk/app-release.apk
+          ls -la "$APK"
+          unzip -p "$APK" lib/arm64-v8a/libapp.so | grep -qa "supabase.co" && echo "OK: Supabase host compiled in"
+          unzip -p "$APK" lib/arm64-v8a/libapp.so | grep -qa "order_items" && echo "OK: order_items referenced"
+          unzip -p "$APK" lib/arm64-v8a/libapp.so | grep -qa "MerchantApp" && echo "OK: merchant app code present"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mashwar-merchant-apk
+          path: /tmp/mbuild/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
+
+      - name: Publish APK to the public download link
+        run: |
+          set -e
+          mkdir -p apk
+          cp /tmp/mbuild/build/app/outputs/flutter-apk/app-release.apk apk/mashwar-merchant-latest.apk
+          SIZE=$(du -h apk/mashwar-merchant-latest.apk | cut -f1)
+          cat > apk/merchant-version.txt <<EOF2
+          build: ${{ github.run_number }}
+          commit: ${{ github.sha }}
+          date: $(date -u +"%Y-%m-%d %H:%M UTC")
+          size: $SIZE
+          EOF2
+          git config user.name "mashwar-build"
+          git config user.email "mashwar-build@users.noreply.github.com"
+          git add apk/mashwar-merchant-latest.apk apk/merchant-version.txt
+          git commit -m "Merchant APK build #${{ github.run_number }}" || echo "nothing to commit"
+          git push
