@@ -102,7 +102,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
       return;
     }
     if (!BackendConfig.enabled) {
-      setState(() => _error = 'الاتصال بالسيرفر مش متاح في النسخة دي');
+      setState(() => _error = 'مش قادرين نبعت الكود دلوقتي. جرّب تاني بعد شوية.');
       return;
     }
     setState(() {
@@ -120,7 +120,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
       if (res.statusCode >= 300) {
         setState(() {
           _busy = false;
-          _error = 'ماحصلش نبعت الكود على الإيميل (${res.statusCode}). جرّب تاني.';
+          _error = 'مش قادرين نبعت الكود على الإيميل دلوقتي. جرّب تاني بعد شوية.';
         });
         return;
       }
@@ -133,7 +133,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
     } catch (e) {
       setState(() {
         _busy = false;
-        _error = 'ماحصلش نبعت الكود: $e';
+        _error = 'مش قادرين نبعت الكود دلوقتي. اتأكد من النت وجرّب تاني.';
       });
     }
   }
@@ -193,7 +193,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
     } catch (e) {
       setState(() {
         _busy = false;
-        _error = 'ماحصلش التحقق: $e';
+        _error = 'مش قادرين نتحقق من الكود دلوقتي. جرّب تاني.';
       });
     }
   }
