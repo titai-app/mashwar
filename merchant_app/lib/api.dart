@@ -379,6 +379,7 @@ class Api {
   static const _appKey = 'm_app_token';
   static String? appToken;
   static String? appRole;
+  static String? appName;
 
   static Future<void> loadAppToken() async {
     final p = await SharedPreferences.getInstance();
@@ -425,6 +426,7 @@ class Api {
     final d = _asMap(r);
     final t = d['token']?.toString();
     if (t != null && t.isNotEmpty) await _saveAppToken(t, d['role']?.toString());
+    appName = d['name']?.toString();
     return d;
   }
 
@@ -469,4 +471,82 @@ class Api {
     final d = await _appRpc('approve_account', {'p_id': id, 'p_ok': ok});
     if (d['result'] != 'ok') throw ApiError('مش قادرين نوافق على الحساب دلوقتي.');
   }
+
+  // ================= العقد الجديد: التاجر والمالك بالتوكن =================
+
+  static List<Map<String, dynamic>> _listOf(dynamic v) =>
+      (v as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+
+  static Future<List<Map<String, dynamic>>> merchantOrders() async {
+    final d = await _appRpc('merchant_orders', {});
+    if (d['result'] != 'ok') throw ApiError(_resultText(d['result']));
+    return _listOf(d['orders']);
+  }
+
+  static Future<Map<String, dynamic>> merchantSetStatus(String orderId, String status) =>
+      _appRpc('merchant_set_order_status', {'p_order': orderId, 'p_status': status});
+
+  static Future<Map<String, dynamic>> merchantItems() async {
+    final d = await _appRpc('merchant_items', {});
+    return d;
+  }
+
+  static Future<Map<String, dynamic>> merchantItemSave({
+    String? itemId,
+    required String name,
+    required int price,
+    String? description,
+    String? unit,
+    bool available = true,
+  }) =>
+      _appRpc('merchant_item_save', {
+        'p_item': itemId,
+        'p_name': name,
+        'p_price': price,
+        'p_description': description,
+        'p_unit': unit,
+        'p_available': available,
+      });
+
+  static Future<Map<String, dynamic>> merchantItemAvailable(String itemId, bool ok) =>
+      _appRpc('merchant_item_set_available', {'p_item': itemId, 'p_available': ok});
+
+  static Future<Map<String, dynamic>> merchantItemDelete(String itemId) =>
+      _appRpc('merchant_item_delete', {'p_item': itemId});
+
+  static Future<List<Map<String, dynamic>>> ownerOrders() async {
+    final d = await _appRpc('owner_orders', {});
+    if (d['result'] != 'ok') throw ApiError(_resultText(d['result']));
+    return _listOf(d['orders']);
+  }
+
+  static Future<List<Map<String, dynamic>>> ownerAccounts({bool pendingOnly = true}) async {
+    final d = await _appRpc('owner_accounts', {'p_pending_only': pendingOnly});
+    if (d['result'] != 'ok') throw ApiError(_resultText(d['result']));
+    return _listOf(d['accounts']);
+  }
+
+  static Future<Map<String, dynamic>> approveAccountPhone(String phone, bool ok) =>
+      _appRpc('approve_account_phone', {'p_phone': phone, 'p_ok': ok});
+
+  static Future<Map<String, dynamic>> ownerLinkStore(String storeId, String phone) =>
+      _appRpc('owner_link_store', {'p_store': storeId, 'p_phone': phone});
+
+  static Future<List<Map<String, dynamic>>> ownerDailyReport({int days = 14}) async {
+    final d = await _appRpc('owner_daily_report_token', {'p_days': days});
+    if (d['result'] != 'ok') throw ApiError(_resultText(d['result']));
+    return _listOf(d['days']);
+  }
+
+  static String resultText(dynamic r) => _resultText(r);
+
+  static String _resultText(dynamic r) => switch (r?.toString()) {
+        'unauthorized' => 'الجلسة انتهت. ادخل تاني.',
+        'not_allowed' => 'الحساب ده مش مالك.',
+        'no_store' => 'مفيش محل مربوط بالحساب ده.',
+        'not_yours' => 'الطلب مش بتاع محلك.',
+        'bad_transition' => 'مش مسموح بالتغيير ده دلوقتي.',
+        'not_found' => 'مش موجود.',
+        _ => 'مش قادرين نكمّل دلوقتي.',
+      };
 }
