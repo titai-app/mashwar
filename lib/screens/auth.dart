@@ -1,5 +1,10 @@
-import 'package:flutter/material.dart';
+import 'dart:convert';
 
+import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+import '../config.dart';
 import '../data.dart';
 import '../main.dart';
 import '../state.dart';
@@ -12,14 +17,19 @@ class PhoneScreen extends StatefulWidget {
 }
 
 /// أرقام النسخة التجريبية: تدخل بكود 1234 من غير رسالة حقيقية.
-/// أي رقم تاني لازم كود SMS حقيقي (لسه مش مفعّل لحد ما فايربيز يتربط).
 const demoPhones = <String>['01012345678', '01023278289'];
 
 class _PhoneScreenState extends State<PhoneScreen> {
   final _phone = TextEditingController();
   final _code = TextEditingController();
   final _name = TextEditingController();
-  int _step = 0;
+  final _email = TextEditingController();
+
+  /// phone | email | code | name
+  String _stage = 'phone';
+  String _channel = 'sms'; // sms | email
+  String? _verificationId;
+  bool _busy = false;
   String? _error;
 
   @override
@@ -27,6 +37,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
     _phone.dispose();
     _code.dispose();
     _name.dispose();
+    _email.dispose();
     super.dispose();
   }
 
@@ -37,44 +48,220 @@ class _PhoneScreenState extends State<PhoneScreen> {
     return p;
   }
 
-  void _next() {
+  void _toEmailFallback(String reason) {
+    setState(() {
+      _channel = 'email';
+      _stage = 'email';
+      _error = reason;
+      _busy = false;
+    });
+  }
+
+  Future<void> _sendSms(String phone) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final auth = fb.FirebaseAuth.instance;
+      await auth.verifyPhoneNumber(
+        phoneNumber: '+20${phone.substring(1)}',
+        timeout: const Duration(seconds: 60),
+        verificationCompleted: (cred) async {
+          try {
+            await auth.signInWithCredential(cred);
+            if (mounted) setState(() => _stage = 'name');
+          } catch (_) {}
+        },
+        verificationFailed: (e) {
+          _toEmailFallback(
+            'الرسايل مش متاحة دلوقتي (${e.code}). اكتب إيميلك ونبعتلك كود عليه.',
+          );
+        },
+        codeSent: (id, _) {
+          if (!mounted) return;
+          setState(() {
+            _verificationId = id;
+            _channel = 'sms';
+            _stage = 'code';
+            _busy = false;
+          });
+        },
+        codeAutoRetrievalTimeout: (id) => _verificationId = id,
+      );
+      if (mounted && _stage == 'phone') setState(() => _busy = false);
+    } catch (e) {
+      _toEmailFallback('تعذّر إرسال الرسالة. اكتب إيميلك ونبعتلك كود عليه.');
+    }
+  }
+
+  Future<void> _sendEmailCode() async {
+    final email = _email.text.trim();
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      setState(() => _error = 'اكتب إيميل صح');
+      return;
+    }
+    if (!BackendConfig.enabled) {
+      setState(() => _error = 'الاتصال بالسيرفر مش متاح في النسخة دي');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final res = await http
+          .post(
+            Uri.parse('${BackendConfig.url}/auth/v1/otp'),
+            headers: {'apikey': BackendConfig.anonKey, 'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email, 'create_user': true}),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode >= 300) {
+        setState(() {
+          _busy = false;
+          _error = 'ماحصلش نبعت الكود على الإيميل (${res.statusCode}). جرّب تاني.';
+        });
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _channel = 'email';
+        _stage = 'code';
+        _error = null;
+      });
+    } catch (e) {
+      setState(() {
+        _busy = false;
+        _error = 'ماحصلش نبعت الكود: $e';
+      });
+    }
+  }
+
+  Future<void> _verifyCode() async {
+    final code = _code.text.trim();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    if (_channel == 'sms') {
+      if (demoPhones.contains(_phone.text) && code == AppState.demoCode) {
+        setState(() {
+          _busy = false;
+          _stage = 'name';
+        });
+        return;
+      }
+      try {
+        final cred = fb.PhoneAuthProvider.credential(
+          verificationId: _verificationId ?? '',
+          smsCode: code,
+        );
+        await fb.FirebaseAuth.instance.signInWithCredential(cred);
+        setState(() {
+          _busy = false;
+          _stage = 'name';
+        });
+      } catch (e) {
+        setState(() {
+          _busy = false;
+          _error = 'الكود غلط أو انتهت صلاحيته. جرّب تاني.';
+        });
+      }
+      return;
+    }
+
+    try {
+      final res = await http
+          .post(
+            Uri.parse('${BackendConfig.url}/auth/v1/verify'),
+            headers: {'apikey': BackendConfig.anonKey, 'Content-Type': 'application/json'},
+            body: jsonEncode({'type': 'email', 'email': _email.text.trim(), 'token': code}),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode >= 300) {
+        setState(() {
+          _busy = false;
+          _error = 'الكود غلط أو انتهت صلاحيته. جرّب تاني.';
+        });
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _stage = 'name';
+      });
+    } catch (e) {
+      setState(() {
+        _busy = false;
+        _error = 'ماحصلش التحقق: $e';
+      });
+    }
+  }
+
+  Future<void> _next() async {
+    if (_busy) return;
     setState(() => _error = null);
-    if (_step == 0) {
+
+    if (_stage == 'phone') {
       final p = _normalize(_phone.text);
       if (!RegExp(r'^01[0-9]{9}$').hasMatch(p)) {
         setState(() => _error = 'اكتب رقم موبايل مصري صح (11 رقم يبدأ ب 01)');
         return;
       }
-      if (!demoPhones.contains(p)) {
-        setState(() => _error = 'الرسايل الحقيقية لسه مش مفعّلة. جرّب رقم تجريبي دلوقتي، ولما نفعّل الرسايل هتقدر تدخل برقمك.');
-        return;
-      }
       _phone.text = p;
-      setState(() => _step = 1);
-    } else if (_step == 1) {
-      if (_code.text.trim() != AppState.demoCode) {
-        setState(() => _error = 'الكود غلط، جرّب تاني');
+      if (demoPhones.contains(p)) {
+        setState(() {
+          _channel = 'sms';
+          _stage = 'code';
+        });
         return;
       }
-      setState(() => _step = 2);
-    } else {
-      final name = _name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
-      if (!RegExp(r'^[\u0621-\u064A\u0660-\u0669\s]{3,40}$').hasMatch(name)) {
-        setState(() => _error = 'اكتب اسمك بالحروف العربية (٣ حروف على الأقل)');
-        return;
-      }
-      AppState.instance.signIn(name, _phone.text);
+      await _sendSms(p);
+      return;
     }
+
+    if (_stage == 'email') {
+      await _sendEmailCode();
+      return;
+    }
+
+    if (_stage == 'code') {
+      if (_code.text.trim().isEmpty) {
+        setState(() => _error = 'اكتب الكود');
+        return;
+      }
+      await _verifyCode();
+      return;
+    }
+
+    final name = _name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (!RegExp(r'^[\u0621-\u064A\u0660-\u0669\s]{3,40}$').hasMatch(name)) {
+      setState(() => _error = 'اكتب اسمك بالحروف العربية (٣ حروف على الأقل)');
+      return;
+    }
+    AppState.instance.signIn(name, _phone.text);
   }
 
   @override
   Widget build(BuildContext context) {
-    final titles = ['أهلاً بيك في مشوار', 'اكتب كود التحقق', 'اسمك إيه؟'];
-    final subs = [
-      'سيدي سالم — طلبات من أي محل، وطرد بيوصلك.',
-      'الرقم: ${_phone.text}',
-      'عشان المحل والدليفري يعرفوا يكلموك صح.',
-    ];
+    const titles = {
+      'phone': 'أهلاً بيك في مشوار',
+      'email': 'نبعتلك كود على الإيميل',
+      'code': 'اكتب كود التحقق',
+      'name': 'اسمك إيه؟',
+    };
+    final subs = {
+      'phone': 'سيدي سالم — طلبات من أي محل، وطرد بيوصلك.',
+      'email': 'الرقم: ${_phone.text}',
+      'code': _channel == 'sms' ? 'الرقم: ${_phone.text}' : 'الإيميل: ${_email.text}',
+      'name': 'عشان المحل والدليفري يعرفوا يكلموك صح.',
+    };
+    final buttonText = {
+      'phone': 'أرسل كود التحقق',
+      'email': 'ابعت الكود على الإيميل',
+      'code': 'تحقق وادخل',
+      'name': 'خلاص، ادخل',
+    };
 
     return Scaffold(
       body: SafeArea(
@@ -85,27 +272,28 @@ class _PhoneScreenState extends State<PhoneScreen> {
             children: [
               const Center(child: Logo(size: 76)),
               const SizedBox(height: 18),
-              Text(titles[_step],
+              Text(titles[_stage]!,
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: ink)),
               const SizedBox(height: 6),
-              Text(subs[_step],
+              Text(subs[_stage]!,
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 13, color: muted, fontWeight: FontWeight.w600)),
               const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF7FBF8),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFD9E8DE)),
+              if (demoPhones.contains(_phone.text))
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF7FBF8),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFD9E8DE)),
+                  ),
+                  child: const Text(
+                    'رقم تجريبي — الكود 1234 من غير رسالة',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 11.5, color: Color(0xFF3F6353), fontWeight: FontWeight.w700),
+                  ),
                 ),
-                child: const Text(
-                  'نسخة تجريبية — الكود 1234، مفيش رسالة SMS ولا طلب حقيقي',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11.5, color: Color(0xFF3F6353), fontWeight: FontWeight.w700, height: 1.5),
-                ),
-              ),
               const SizedBox(height: 20),
               Container(
                 padding: const EdgeInsets.all(14),
@@ -117,7 +305,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (_step == 0) ...[
+                    if (_stage == 'phone') ...[
                       const Text('رقم الموبايل', style: _label),
                       const SizedBox(height: 6),
                       TextField(
@@ -128,7 +316,18 @@ class _PhoneScreenState extends State<PhoneScreen> {
                         decoration: const InputDecoration(hintText: '01xxxxxxxxx'),
                       ),
                     ],
-                    if (_step == 1) ...[
+                    if (_stage == 'email') ...[
+                      const Text('الإيميل', style: _label),
+                      const SizedBox(height: 6),
+                      TextField(
+                        key: const ValueKey('email'),
+                        controller: _email,
+                        keyboardType: TextInputType.emailAddress,
+                        textDirection: TextDirection.ltr,
+                        decoration: const InputDecoration(hintText: 'name@example.com'),
+                      ),
+                    ],
+                    if (_stage == 'code') ...[
                       const Text('الكود', style: _label),
                       const SizedBox(height: 6),
                       TextField(
@@ -137,10 +336,10 @@ class _PhoneScreenState extends State<PhoneScreen> {
                         keyboardType: TextInputType.number,
                         textAlign: TextAlign.center,
                         style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: 8),
-                        decoration: const InputDecoration(hintText: '٤ أرقام'),
+                        decoration: const InputDecoration(hintText: 'الكود'),
                       ),
                     ],
-                    if (_step == 2) ...[
+                    if (_stage == 'name') ...[
                       const Text('الاسم', style: _label),
                       const SizedBox(height: 6),
                       TextField(
@@ -154,21 +353,27 @@ class _PhoneScreenState extends State<PhoneScreen> {
                     ],
                     if (_error != null) ...[
                       const SizedBox(height: 8),
-                      Text(_error!, style: const TextStyle(fontSize: 11.5, color: Color(0xFFD13A3F), fontWeight: FontWeight.w700)),
+                      Text(_error!,
+                          style: const TextStyle(
+                              fontSize: 11.5, color: Color(0xFFD13A3F), fontWeight: FontWeight.w700)),
                     ],
                   ],
                 ),
               ),
               const SizedBox(height: 14),
               FilledButton(
-                onPressed: _next,
-                child: Text(_step == 2 ? 'خلاص، ادخل' : (_step == 1 ? 'تحقق وادخل' : 'أرسل كود التحقق')),
+                onPressed: _busy ? null : _next,
+                child: _busy
+                    ? const SizedBox(
+                        height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : Text(buttonText[_stage]!),
               ),
-              if (_step > 0)
+              if (_stage != 'phone')
                 TextButton(
                   onPressed: () => setState(() {
-                    _step = _step == 2 ? 1 : 0;
+                    _stage = 'phone';
                     _error = null;
+                    _channel = 'sms';
                   }),
                   child: const Text('رجوع'),
                 ),
