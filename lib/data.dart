@@ -69,7 +69,7 @@ const offers = <Map<String, String>>[
   {'store': 'amana-market', 'title': 'توصيل مجاني', 'sub': 'لطلبات الأمانة فوق 250 جنيه'},
 ];
 
-const stores = <Store>[
+List<Store> stores = <Store>[
   Store(
     id: 'koshary-tarek', name: 'كشري أبو طارق', cat: 'restaurants', open: true,
     color: Color(0xFF3E9A72), rating: 4.6, reviews: 312, dist: 0.4,
@@ -196,6 +196,10 @@ const stores = <Store>[
     ],
   ),
 ];
+
+void setStores(List<Store> next) {
+  stores = List<Store>.from(next);
+}
 
 Store storeById(String id) => stores.firstWhere((s) => s.id == id);
 Item? itemById(Store s, String id) {
