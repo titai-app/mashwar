@@ -259,6 +259,18 @@ class Api {
 
   static Future<void> deleteItem(String id) => _write('DELETE', 'items?id=eq.$id');
 
+  /// التقرير اليومي لصاحب التطبيق (دالة محمية على السيرفر).
+  static Future<List<Map<String, dynamic>>> dailyReport({int days = 14}) async {
+    final r = await http
+        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/owner_daily_report'),
+            headers: _hj, body: jsonEncode({'days': days}))
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode >= 300) throw ApiError(_err(r));
+    final data = jsonDecode(utf8.decode(r.bodyBytes));
+    if (data is List) return data.cast<Map<String, dynamic>>();
+    return [];
+  }
+
   // ============ الحساب الموقوف / اسم العميل / الدليفري ============
   static Future<bool> iAmBlocked() async {
     if (Session.uid == null) return false;
