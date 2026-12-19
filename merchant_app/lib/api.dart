@@ -438,6 +438,21 @@ class Api {
     }
   }
 
+  /// إنشاء محل للتاجر نفسه بعد التسجيل (بيتولد مقفول لحد ما المالك يفتحه).
+  static Future<Map<String, dynamic>> merchantCreateStore({
+    required String name,
+    String? address,
+  }) async {
+    try {
+      return await _appRpc('merchant_create_store', {
+        'p_name': name,
+        'p_address': address,
+      });
+    } on ApiError {
+      return {'result': 'unavailable'};
+    }
+  }
+
   /// حالة الحساب بالتوكن (للموافقة)
   static Future<Map<String, dynamic>> myAccount() async {
     try {
@@ -620,7 +635,7 @@ class Api {
 
   /// المحلات (قراءة عامة) — للمالك في لوحة الإدارة
   static Future<List<Map<String, dynamic>>> ownerStores() =>
-      _list('stores?select=id,name,category,phone,address,notes,is_open&order=name&limit=200');
+      _list('stores?select=id,name,category,phone,address,notes,is_open,owner_phone&order=name&limit=200');
 
   static Future<Map<String, dynamic>> ownerAddStore({
     required String name,
