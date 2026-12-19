@@ -884,3 +884,93 @@ create policy courier_photos_insert on storage.objects
 drop policy if exists courier_photos_update on storage.objects;
 create policy courier_photos_update on storage.objects
   for update to authenticated using (bucket_id = 'courier-photos');
+
+-- ============================================================
+-- جهاز واحد وحساب واحد + لوحة المالك في تطبيق العميل
+-- ============================================================
+alter table accounts add column if not exists device_id text;
+create unique index if not exists accounts_device_uidx on accounts (device_id)
+  where device_id is not null;
+
+-- نفس دالة التسجيل بس بتربط الجهاز، وبترفض جهاز عليه حساب قبل كده
+create or replace function account_register(
+  p_phone text, p_name text, p_password text,
+  p_role text default 'customer', p_photo text default null, p_device text default null
+) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_phone text; v_name text; v_role text; v_device text;
+begin
+  v_phone := norm_phone(p_phone);
+  v_name  := btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
+  v_role  := case when p_role in ('customer', 'merchant', 'courier') then p_role else 'customer' end;
+  v_device := nullif(btrim(coalesce(p_device, '')), '');
+
+  if v_phone is null or v_phone !~ '^01[0-9]{9}$' then
+    return jsonb_build_object('result', 'bad_phone');
+  end if;
+  if not valid_full_name(v_name) then
+    return jsonb_build_object('result', 'bad_name');
+  end if;
+  if coalesce(length(p_password), 0) < 6 then
+    return jsonb_build_object('result', 'bad_password');
+  end if;
+  if exists (select 1 from accounts a where a.phone = v_phone) then
+    return jsonb_build_object('result', 'exists');
+  end if;
+  if v_device is not null and exists (select 1 from accounts a where a.device_id = v_device) then
+    return jsonb_build_object('result', 'device_used');
+  end if;
+
+  insert into accounts (phone, full_name, password_hash, role, photo_url, device_id)
+  values (v_phone, v_name, crypt(p_password, gen_salt('bf', 10)), v_role, nullif(p_photo, ''), v_device);
+
+  update profiles p
+     set name = v_name, phone = v_phone, full_name = v_name,
+         photo_url = coalesce(nullif(p_photo, ''), p.photo_url)
+   where norm_phone(p.phone) = v_phone;
+
+  return jsonb_build_object('result', 'ok', 'name', v_name, 'role', v_role);
+end $$;
+
+revoke execute on function account_register(text, text, text, text, text, text) from public;
+grant execute on function account_register(text, text, text, text, text, text) to anon, authenticated;
+
+-- المالك يدخل من تطبيق العميل ويشوف كل الطلبات (بعد ما يتأكد بالرقم وكلمة السر)
+create or replace function owner_orders(p_phone text, p_password text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_phone text; v accounts; v_rows jsonb;
+begin
+  v_phone := norm_phone(p_phone);
+  select * into v from accounts a where a.phone = v_phone;
+  if not found or v.role <> 'owner' then
+    return jsonb_build_object('result', 'not_owner');
+  end if;
+  if v.locked_until is not null and v.locked_until > now() then
+    return jsonb_build_object('result', 'locked');
+  end if;
+  if v.password_hash <> crypt(p_password, v.password_hash) then
+    update accounts
+       set fails = v.fails + 1,
+           locked_until = case when v.fails + 1 >= 5 then now() + interval '5 minutes' else locked_until end
+     where phone = v_phone;
+    return jsonb_build_object('result', 'bad_password');
+  end if;
+  update accounts set fails = 0, locked_until = null where phone = v_phone;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', o.id, 'code', o.code, 'status', o.status,
+           'customer_name', coalesce(o.customer_name, ''), 'phone', coalesce(o.phone, ''),
+           'total', o.total, 'courier_name', coalesce(o.courier_name, ''),
+           'created_at', o.created_at) order by o.created_at desc), '[]'::jsonb)
+    into v_rows
+  from (select * from orders order by created_at desc limit 100) o;
+
+  return jsonb_build_object('result', 'ok', 'orders', v_rows);
+end $$;
+
+revoke execute on function owner_orders(text, text) from public;
+grant execute on function owner_orders(text, text) to anon, authenticated;
+
+-- ملاحظة: ترقية حساب محمود لمالك بتتعمل مرة واحدة بعد ما يسجّل:
+-- update accounts set role = 'owner' where phone = '01xxxxxxxxx';
+-- update profiles set role = 'owner' where id = (select id from auth.users where email = 'ايميله');
