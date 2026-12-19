@@ -335,6 +335,21 @@ class Api {
     }
   }
 
+  /// تسجيل نفس الحساب برقم الموبايل وكلمة السر (بيشتغل من غير كود بعد كده).
+  static Future<void> registerPhoneAccount(
+      String name, String phone, String password, String role) async {
+    try {
+      await _write('POST', 'rpc/account_register', {
+        'p_phone': phone,
+        'p_name': name,
+        'p_password': password,
+        'p_role': role,
+      });
+    } catch (_) {
+      // لو الدالة لسه مش متطبقة على السيرفر، التسجيل بالإيميل بيكمّل عادي.
+    }
+  }
+
   static Future<void> setAvailability(bool ok) async {
     final r = await http
         .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/set_availability'),
