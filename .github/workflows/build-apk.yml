@@ -99,6 +99,21 @@ jobs:
           unzip -p "$APK" lib/arm64-v8a/libapp.so | grep -qa "stores" && echo "OK: stores table referenced"
           unzip -p "$APK" lib/arm64-v8a/libapp.so | grep -qa "order_items" && echo "OK: order_items table referenced"
 
+      - name: Verify live server connection
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -e
+          if [ -z "$SUPABASE_URL" ]; then echo "no secrets"; exit 1; fi
+          CODE=$(curl -s -o /tmp/stores.json -w '%{http_code}' "$SUPABASE_URL/rest/v1/stores?select=id,name&limit=3" -H "apikey: $SUPABASE_ANON_KEY")
+          echo "HTTP $CODE"
+          cat /tmp/stores.json | head -c 400; echo
+          test "$CODE" = "200"
+          COUNT=$(python3 -c "import json;print(len(json.load(open('/tmp/stores.json'))))")
+          echo "stores returned: $COUNT"
+          test "$COUNT" -ge 1
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
