@@ -1,4 +1,5 @@
 name: build-merchant-apk
+# merchant build (logo option 3)
 
 on:
   workflow_dispatch:
