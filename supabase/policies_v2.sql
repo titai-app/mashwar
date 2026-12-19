@@ -865,3 +865,22 @@ revoke execute on function account_complete(text) from public;
 grant execute on function account_complete(text) to anon, authenticated;
 revoke execute on function valid_full_name(text) from public;
 grant execute on function valid_full_name(text) to anon, authenticated;
+
+-- ============================================================
+-- صور الدليفري: بكت تخزين عام للقراءة، والرفع للمسجلين بس
+-- ============================================================
+insert into storage.buckets (id, name, public)
+values ('courier-photos', 'courier-photos', true)
+on conflict (id) do update set public = true;
+
+drop policy if exists courier_photos_read on storage.objects;
+create policy courier_photos_read on storage.objects
+  for select using (bucket_id = 'courier-photos');
+
+drop policy if exists courier_photos_insert on storage.objects;
+create policy courier_photos_insert on storage.objects
+  for insert to authenticated with check (bucket_id = 'courier-photos');
+
+drop policy if exists courier_photos_update on storage.objects;
+create policy courier_photos_update on storage.objects
+  for update to authenticated using (bucket_id = 'courier-photos');
