@@ -85,26 +85,34 @@ jobs:
           keyAlias=$KEY_ALIAS
           EOF3
           python3 - <<'PY2'
+          block = """
+          // --- release signing (added by CI) ---
+          def keystoreProperties = new Properties()
+          def keystorePropertiesFile = rootProject.file('key.properties')
+          if (keystorePropertiesFile.exists()) {
+              keystorePropertiesFile.withReader('UTF-8') { reader -> keystoreProperties.load(reader) }
+          }
+          android {
+              signingConfigs {
+                  release {
+                      keyAlias keystoreProperties['keyAlias']
+                      keyPassword keystoreProperties['keyPassword']
+                      storeFile keystoreProperties['storeFile'] ? file(keystoreProperties['storeFile']) : null
+                      storePassword keystoreProperties['storePassword']
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          """
           p = '/tmp/mbuild/android/app/build.gradle'
           s = open(p).read()
-          if 'key.properties' not in s:
-              s = s.replace(
-                  "def localProperties = new Properties()",
-                  "def keystoreProperties = new Properties()\n"
-                  "def keystorePropertiesFile = rootProject.file('key.properties')\n"
-                  "if (keystorePropertiesFile.exists()) { keystorePropertiesFile.withReader('UTF-8') { reader -> keystoreProperties.load(reader) } }\n\n"
-                  "def localProperties = new Properties()", 1)
-              s = s.replace(
-                  "    buildTypes {",
-                  "    signingConfigs {\n        release {\n"
-                  "            keyAlias keystoreProperties['keyAlias']\n"
-                  "            keyPassword keystoreProperties['keyPassword']\n"
-                  "            storeFile keystoreProperties['storeFile'] ? file(keystoreProperties['storeFile']) : null\n"
-                  "            storePassword keystoreProperties['storePassword']\n"
-                  "        }\n    }\n    buildTypes {", 1)
-              s = s.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.release")
-          open(p, 'w').write(s)
-          print('signing patched:', 'signingConfigs.release' in s)
+          if 'release signing (added by CI)' not in s:
+              open(p, 'a').write(block)
+          print('signing appended')
           PY2
 
       - name: Build release APK
