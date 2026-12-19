@@ -335,23 +335,37 @@ class Api {
     }
   }
 
-  /// رفع صورة الدليفري على التخزين وربطها بالبروفايل.
-  static Future<String> uploadPhoto(List<int> bytes, String ext) async {
-    final path = 'courier/${Session.uid ?? 'new'}/${DateTime.now().millisecondsSinceEpoch}.$ext';
+  /// رفع صورة المندوب على بكت avatars بالمسار <phone>/avatar.png
+  /// (اسم ثابت، فالرفع الجديد بيستبدل القديم).
+  static Future<String> uploadAvatar(String phone, List<int> bytes, String ext) async {
+    final contentType = switch (ext) {
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      'heic' => 'image/heic',
+      _ => 'image/jpeg',
+    };
+    final path = '$phone/avatar.png';
     final r = await http
         .post(
-          Uri.parse('${BackendConfig.url}/storage/v1/object/courier-photos/$path'),
+          Uri.parse('${BackendConfig.url}/storage/v1/object/avatars/$path'),
           headers: {
             'apikey': BackendConfig.anonKey,
-            'Authorization': 'Bearer ${supaToken ?? Session.token ?? BackendConfig.anonKey}',
-            'Content-Type': 'image/jpeg',
+            'Authorization': 'Bearer ${BackendConfig.anonKey}',
+            'Content-Type': contentType,
             'x-upsert': 'true',
           },
           body: bytes,
         )
-        .timeout(const Duration(seconds: 60));
-    if (r.statusCode >= 300) throw ApiError(_err(r));
-    return '${BackendConfig.url}/storage/v1/object/public/courier-photos/$path';
+        .timeout(const Duration(seconds: 90));
+    if (r.statusCode >= 300) {
+      String reason = 'HTTP ${r.statusCode}';
+      try {
+        final j = jsonDecode(utf8.decode(r.bodyBytes));
+        reason = (j['message'] ?? j['error'] ?? j['statusCode'] ?? reason).toString();
+      } catch (_) {}
+      throw ApiError('رفع الصورة فشل: $reason');
+    }
+    return '${BackendConfig.url}/storage/v1/object/public/avatars/$path';
   }
 
   static Future<void> setMyPhoto(String url) =>
