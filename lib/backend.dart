@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config.dart';
 import 'data.dart';
@@ -25,6 +26,17 @@ class Backend {
 
   // ================= الحساب الثابت: رقم + كلمة سر =================
 
+  /// رقم ثابت للجهاز — جهاز واحد وحساب واحد.
+  static Future<String> deviceId() async {
+    final p = await SharedPreferences.getInstance();
+    var id = p.getString('device_id');
+    if (id == null || id.isEmpty) {
+      id = _uuid();
+      await p.setString('device_id', id);
+    }
+    return id;
+  }
+
   /// إنشاء حساب جديد (بعد التحقق من الرقم مرة واحدة).
   static Future<Map<String, dynamic>?> accountRegister({
     required String phone,
@@ -43,6 +55,7 @@ class Backend {
                 'p_password': password,
                 'p_role': role,
                 'p_photo': photoUrl,
+                'p_device': await deviceId(),
               }))
           .timeout(const Duration(seconds: 20));
       if (res.statusCode >= 300) return {'result': 'error', 'message': _msg(res)};
