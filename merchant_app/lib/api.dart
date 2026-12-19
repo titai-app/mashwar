@@ -436,7 +436,13 @@ class Api {
             headers: _hj, body: jsonEncode({...body, 'p_token': appToken}))
         .timeout(const Duration(seconds: 25));
     if (r.statusCode >= 300) throw ApiError(_err(r));
-    return _asMap(r);
+    final d = _asMap(r);
+    final res = d['result']?.toString();
+    if (res == 'unauthorized' || res == 'blocked') {
+      await clearAppToken();
+      throw ApiError('الجلسة انتهت أو الحساب موقوف. ادخل تاني.');
+    }
+    return d;
   }
 
   static Future<void> setAvailability(bool ok) async {
@@ -444,13 +450,17 @@ class Api {
     if (d['result'] != 'ok') throw ApiError('مش قادرين نغيّر الإتاحة دلوقتي.');
   }
 
-  /// المشاوير: اللي معايا + المتاحة
+  /// المشاوير: اللي معايا (mine) + المتاحة (jobs)
   static Future<List<Map<String, dynamic>>> courierJobs() async {
     final d = await _appRpc('courier_jobs', {});
     if (d['result'] != 'ok') return [];
-    return (d['jobs'] as List? ?? [])
+    List<Map<String, dynamic>> rows(dynamic v) => (v as List? ?? [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
+    return [
+      ...rows(d['mine']).map((e) => {...e, 'mine': true}),
+      ...rows(d['jobs']).map((e) => {...e, 'mine': false}),
+    ];
   }
 
   static Future<Map<String, dynamic>> acceptJob(String orderId) =>
@@ -535,7 +545,18 @@ class Api {
   static Future<List<Map<String, dynamic>>> ownerDailyReport({int days = 14}) async {
     final d = await _appRpc('owner_daily_report_token', {'p_days': days});
     if (d['result'] != 'ok') throw ApiError(_resultText(d['result']));
-    return _listOf(d['days']);
+    final raw = d['days'];
+    if (raw is List) return _listOf(raw);
+    // ملخص إجمالي بدل الأيام
+    return [
+      {
+        'day': 'آخر $days يوم',
+        'orders': d['orders'] ?? 0,
+        'rejected': d['rejected'] ?? 0,
+        'delivery_fees': d['delivery_fees'] ?? 0,
+        'commission': d['commission'] ?? 0,
+      }
+    ];
   }
 
   static String resultText(dynamic r) => _resultText(r);
