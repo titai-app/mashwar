@@ -106,8 +106,8 @@ class _PhoneScreenState extends State<PhoneScreen> {
     final r = res?['result']?.toString() ?? '';
     if (r == 'ok') {
       AppState.instance.ownerMode = (res?['role'] ?? '') == 'owner';
-      await Auth.ensureAnonymous();
-      await Auth.ensureProfile();
+      await Backend.ensureAnonymous();
+      await Backend.ensureProfile();
       final name = (res?['name'] ?? '').toString();
       final role = (res?['role'] ?? 'customer').toString();
       AppState.instance.ownerMode = role == 'owner';
@@ -244,8 +244,8 @@ class _PhoneScreenState extends State<PhoneScreen> {
           cashPhone: _wallet.text.trim().isEmpty ? null : _wallet.text.trim(),
         );
       }
-      await Auth.ensureAnonymous();
-      await Auth.ensureProfile();
+      await Backend.ensureAnonymous();
+      await Backend.ensureProfile();
       AppState.instance.signIn(name, phone, newRole: _role);
       return;
     }
