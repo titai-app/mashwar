@@ -83,6 +83,24 @@ class Backend {
     }
   }
 
+  /// لوحة المالك: كل الطلبات (بعد التأكد بالرقم وكلمة السر).
+  static Future<Map<String, dynamic>?> ownerOrders({
+    required String phone,
+    required String password,
+  }) async {
+    if (!enabled) return {'result': 'offline'};
+    try {
+      final res = await http
+          .post(_rpc('owner_orders'), headers: _headers,
+              body: jsonEncode({'p_phone': phone, 'p_password': password}))
+          .timeout(const Duration(seconds: 25));
+      if (res.statusCode >= 300) return {'result': 'error'};
+      return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    } catch (e) {
+      return {'result': 'error'};
+    }
+  }
+
   /// تغيير/تعيين كلمة السر بعد التحقق من الرقم بالكود.
   static Future<Map<String, dynamic>?> accountSetPassword({
     required String phone,
