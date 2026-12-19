@@ -32,7 +32,14 @@ class _MashwarAppState extends State<MashwarApp> {
   @override
   void initState() {
     super.initState();
-    AppState.instance.load();
+    Future<void>(() async {
+      await Backend.init();
+      await AppState.instance.load();
+      await Backend.ensureAnonymous();
+      if (await Backend.sessionToken() != null) {
+        await Backend.ensureProfile();
+      }
+    }());
   }
 
   @override
