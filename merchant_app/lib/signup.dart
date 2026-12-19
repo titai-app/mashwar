@@ -101,10 +101,22 @@ class _SignupScreenState extends State<SignupScreen> {
     try {
       String? photoUrl;
       if (role == 'courier' && photo != null) {
-        await Api.ensureAnonymous();
-        final bytes = await photo!.readAsBytes();
+        var bytes = await photo!.readAsBytes();
         final ext = photo!.name.contains('.') ? photo!.name.split('.').last.toLowerCase() : 'jpg';
-        photoUrl = await Api.uploadPhoto(bytes, ext);
+        // الحد ٥ ميجا — لو أكبر بنصغّرها ونحاول تاني
+        if (bytes.length > 5 * 1024 * 1024) {
+          final smaller = await ImagePicker()
+              .pickImage(source: ImageSource.gallery, imageQuality: 35, maxWidth: 700);
+          if (smaller != null) bytes = await smaller.readAsBytes();
+        }
+        if (bytes.length > 5 * 1024 * 1024) {
+          setState(() {
+            busy = false;
+            error = 'الصورة أكبر من ٥ ميجا. اختار صورة أصغر.';
+          });
+          return;
+        }
+        photoUrl = await Api.uploadAvatar(p, bytes, ext);
       }
       final d = await Api.registerAccount(
         name: name.text.trim(),
