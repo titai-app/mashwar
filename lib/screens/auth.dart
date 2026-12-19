@@ -4,10 +4,24 @@ import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../backend.dart';
 import '../config.dart';
 import '../data.dart';
 import '../main.dart';
 import '../state.dart';
+
+/// أرقام النسخة التجريبية: تدخل بكود 1234 من غير رسالة حقيقية.
+const demoPhones = <String>['01012345678', '01023278289'];
+
+/// اسم ثلاثي: ٣ مقاطع على الأقل، حروف عربية أو إنجليزية بس، من غير أرقام أو رموز.
+bool isFullName(String raw) {
+  final t = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (t.isEmpty) return false;
+  final parts = t.split(' ');
+  if (parts.length < 3) return false;
+  if (!RegExp(r'^[ء-يa-zA-Z ]+$').hasMatch(t)) return false;
+  return parts.every((p) => p.length >= 2);
+}
 
 class PhoneScreen extends StatefulWidget {
   const PhoneScreen({super.key});
@@ -16,20 +30,21 @@ class PhoneScreen extends StatefulWidget {
   State<PhoneScreen> createState() => _PhoneScreenState();
 }
 
-/// أرقام النسخة التجريبية: تدخل بكود 1234 من غير رسالة حقيقية.
-const demoPhones = <String>['01012345678', '01023278289'];
-
 class _PhoneScreenState extends State<PhoneScreen> {
   final _phone = TextEditingController();
   final _code = TextEditingController();
   final _name = TextEditingController();
+  final _pass = TextEditingController();
   final _email = TextEditingController();
 
-  /// phone | email | code | name
-  String _stage = 'phone';
+  /// auth | code | email | name | password
+  String _stage = 'auth';
   String _channel = 'sms'; // sms | email
+  bool _signup = false; // جوه مسار حساب جديد أو استعادة كلمة السر
+  bool _reset = false; // استعادة كلمة سر لحساب موجود
   String? _verificationId;
   bool _busy = false;
+  bool _showPass = false;
   String? _error;
 
   @override
@@ -37,6 +52,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
     _phone.dispose();
     _code.dispose();
     _name.dispose();
+    _pass.dispose();
     _email.dispose();
     super.dispose();
   }
@@ -48,6 +64,17 @@ class _PhoneScreenState extends State<PhoneScreen> {
     return p;
   }
 
+  void _backToAuth([String? message]) {
+    setState(() {
+      _stage = 'auth';
+      _signup = false;
+      _reset = false;
+      _channel = 'sms';
+      _busy = false;
+      _error = message;
+    });
+  }
+
   void _toEmailFallback(String reason) {
     setState(() {
       _channel = 'email';
@@ -55,6 +82,65 @@ class _PhoneScreenState extends State<PhoneScreen> {
       _error = reason;
       _busy = false;
     });
+  }
+
+  // ---------------- الدخول بكلمة السر ----------------
+  Future<void> _login() async {
+    final p = _normalize(_phone.text);
+    if (!RegExp(r'^01[0-9]{9}$').hasMatch(p)) {
+      setState(() => _error = 'اكتب رقم موبايل مصري صح (11 رقم يبدأ ب 01)');
+      return;
+    }
+    if (_pass.text.isEmpty) {
+      setState(() => _error = 'اكتب كلمة السر');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _phone.text = p;
+    });
+    final res = await Backend.accountLogin(phone: p, password: _pass.text);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    final r = res?['result']?.toString();
+    if (r == 'ok') {
+      final name = (res?['name'] ?? '').toString();
+      AppState.instance.signIn(name.isEmpty ? 'عميل' : name, p);
+      return;
+    }
+    setState(() {
+      _error = switch (r) {
+        'bad_password' => 'كلمة السر غلط. جرّب تاني.',
+        'not_found' => 'مفيش حساب بالرقم ده. اضغط «حساب جديد».',
+        'locked' => 'جرّبنا كتير. استنى ٥ دقايق وجرّب تاني.',
+        'incomplete' => 'حسابك ناقص بيانات. كمّله من «حساب جديد».',
+        _ => 'مش قادرين ندخل دلوقتي. جرّب تاني بعد شوية.',
+      };
+    });
+  }
+
+  // ---------------- حساب جديد / استعادة ----------------
+  Future<void> _startVerify({bool reset = false}) async {
+    final p = _normalize(_phone.text);
+    if (!RegExp(r'^01[0-9]{9}$').hasMatch(p)) {
+      setState(() => _error = 'اكتب رقم موبايل مصري صح (11 رقم يبدأ ب 01)');
+      return;
+    }
+    setState(() {
+      _phone.text = p;
+      _signup = true;
+      _reset = reset;
+      _error = null;
+    });
+    if (demoPhones.contains(p)) {
+      setState(() {
+        _channel = 'sms';
+        _stage = 'code';
+      });
+      return;
+    }
+    await _sendSms(p);
   }
 
   Future<void> _sendSms(String phone) async {
@@ -70,7 +156,12 @@ class _PhoneScreenState extends State<PhoneScreen> {
         verificationCompleted: (cred) async {
           try {
             await auth.signInWithCredential(cred);
-            if (mounted) setState(() => _stage = 'name');
+            if (mounted) {
+              setState(() {
+                _stage = _reset ? 'password' : 'name';
+                _busy = false;
+              });
+            }
           } catch (_) {}
         },
         verificationFailed: (e) {
@@ -89,7 +180,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
         },
         codeAutoRetrievalTimeout: (id) => _verificationId = id,
       );
-      if (mounted && _stage == 'phone') setState(() => _busy = false);
+      if (mounted && _stage == 'auth') setState(() => _busy = false);
     } catch (e) {
       _toEmailFallback('تعذّر إرسال الرسالة. اكتب إيميلك ونبعتلك كود عليه.');
     }
@@ -140,16 +231,25 @@ class _PhoneScreenState extends State<PhoneScreen> {
 
   Future<void> _verifyCode() async {
     final code = _code.text.trim();
+    if (code.isEmpty) {
+      setState(() => _error = 'اكتب الكود');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
     });
+    void done() {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _stage = _reset ? 'password' : 'name';
+      });
+    }
+
     if (_channel == 'sms') {
       if (demoPhones.contains(_phone.text) && code == AppState.demoCode) {
-        setState(() {
-          _busy = false;
-          _stage = 'name';
-        });
+        done();
         return;
       }
       try {
@@ -158,10 +258,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
           smsCode: code,
         );
         await fb.FirebaseAuth.instance.signInWithCredential(cred);
-        setState(() {
-          _busy = false;
-          _stage = 'name';
-        });
+        done();
       } catch (e) {
         setState(() {
           _busy = false;
@@ -186,10 +283,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
         });
         return;
       }
-      setState(() {
-        _busy = false;
-        _stage = 'name';
-      });
+      done();
     } catch (e) {
       setState(() {
         _busy = false;
@@ -198,69 +292,98 @@ class _PhoneScreenState extends State<PhoneScreen> {
     }
   }
 
-  Future<void> _next() async {
-    if (_busy) return;
-    setState(() => _error = null);
-
-    if (_stage == 'phone') {
-      final p = _normalize(_phone.text);
-      if (!RegExp(r'^01[0-9]{9}$').hasMatch(p)) {
-        setState(() => _error = 'اكتب رقم موبايل مصري صح (11 رقم يبدأ ب 01)');
-        return;
-      }
-      _phone.text = p;
-      if (demoPhones.contains(p)) {
-        setState(() {
-          _channel = 'sms';
-          _stage = 'code';
-        });
-        return;
-      }
-      await _sendSms(p);
+  Future<void> _savePassword() async {
+    if (_pass.text.length < 6) {
+      setState(() => _error = 'كلمة السر ٦ حروف أو أرقام على الأقل');
       return;
     }
+    final phone = _normalize(_phone.text);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
 
-    if (_stage == 'email') {
-      await _sendEmailCode();
-      return;
-    }
-
-    if (_stage == 'code') {
-      if (_code.text.trim().isEmpty) {
-        setState(() => _error = 'اكتب الكود');
+    if (_reset) {
+      final res = await Backend.accountSetPassword(phone: phone, password: _pass.text);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (res?['result']?.toString() == 'ok') {
+        AppState.instance.signIn((res?['name'] ?? 'عميل').toString(), phone);
         return;
       }
-      await _verifyCode();
+      setState(() => _error = 'مش قادرين نحفظ كلمة السر دلوقتي. جرّب تاني.');
       return;
     }
 
     final name = _name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
-    if (!RegExp(r'^[\u0621-\u064A\u0660-\u0669\s]{3,40}$').hasMatch(name)) {
-      setState(() => _error = 'اكتب اسمك بالحروف العربية (٣ حروف على الأقل)');
+    final res = await Backend.accountRegister(
+      phone: phone,
+      name: name,
+      password: _pass.text,
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    final r = res?['result']?.toString();
+    if (r == 'ok') {
+      AppState.instance.signIn(name, phone);
       return;
     }
-    AppState.instance.signIn(name, _phone.text);
+    if (r == 'exists') {
+      _backToAuth('الرقم ده عليه حساب قبل كده. ادخل بكلمة السر.');
+      return;
+    }
+    setState(() => _error = r == 'bad_name'
+        ? 'اكتب اسمك ثلاثي (٣ مقاطع على الأقل، حروف بس).'
+        : 'مش قادرين نعمل الحساب دلوقتي. جرّب تاني بعد شوية.');
+  }
+
+  Future<void> _next() async {
+    if (_busy) return;
+    switch (_stage) {
+      case 'auth':
+        await _login();
+      case 'email':
+        await _sendEmailCode();
+      case 'code':
+        await _verifyCode();
+      case 'name':
+        final name = _name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+        if (!isFullName(name)) {
+          setState(() => _error = 'اكتب اسمك ثلاثي (٣ مقاطع على الأقل، حروف بس، من غير أرقام).');
+          return;
+        }
+        setState(() {
+          _name.text = name;
+          _error = null;
+          _stage = 'password';
+        });
+      case 'password':
+        await _savePassword();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     const titles = {
-      'phone': 'أهلاً بيك في مشوار',
+      'auth': 'أهلاً بيك في مشوار',
       'email': 'نبعتلك كود على الإيميل',
       'code': 'اكتب كود التحقق',
       'name': 'اسمك إيه؟',
+      'password': 'كلمة السر',
     };
     final subs = {
-      'phone': 'سيدي سالم — طلبات من أي محل، وطرد بيوصلك.',
+      'auth': 'سيدي سالم — طلبات من أي محل، وطرد بيوصلك.',
       'email': 'الرقم: ${_phone.text}',
       'code': _channel == 'sms' ? 'الرقم: ${_phone.text}' : 'الإيميل: ${_email.text}',
       'name': 'عشان المحل والدليفري يعرفوا يكلموك صح.',
+      'password': _reset ? 'كلمة سر جديدة لحسابك.' : 'تدخل بيها في أي وقت، من غير كود تاني.',
     };
     final buttonText = {
-      'phone': 'أرسل كود التحقق',
+      'auth': 'دخول',
       'email': 'ابعت الكود على الإيميل',
-      'code': 'تحقق وادخل',
-      'name': 'خلاص، ادخل',
+      'code': 'تحقق وكمّل',
+      'name': 'كمّل',
+      'password': _reset ? 'احفظ وادخل' : 'خلاص، اعمل الحساب',
     };
 
     return Scaffold(
@@ -280,7 +403,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 13, color: muted, fontWeight: FontWeight.w600)),
               const SizedBox(height: 12),
-              if (demoPhones.contains(_phone.text))
+              if (demoPhones.contains(_phone.text) && _stage != 'auth')
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
@@ -305,7 +428,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (_stage == 'phone') ...[
+                    if (_stage == 'auth') ...[
                       const Text('رقم الموبايل', style: _label),
                       const SizedBox(height: 6),
                       TextField(
@@ -314,6 +437,23 @@ class _PhoneScreenState extends State<PhoneScreen> {
                         keyboardType: TextInputType.phone,
                         textDirection: TextDirection.ltr,
                         decoration: const InputDecoration(hintText: '01xxxxxxxxx'),
+                      ),
+                      const SizedBox(height: 12),
+                      const Text('كلمة السر', style: _label),
+                      const SizedBox(height: 6),
+                      TextField(
+                        key: const ValueKey('password'),
+                        controller: _pass,
+                        obscureText: !_showPass,
+                        textDirection: TextDirection.ltr,
+                        decoration: InputDecoration(
+                          hintText: '••••••',
+                          suffixIcon: IconButton(
+                            icon: Icon(_showPass ? Icons.visibility_off : Icons.visibility,
+                                size: 18, color: muted),
+                            onPressed: () => setState(() => _showPass = !_showPass),
+                          ),
+                        ),
                       ),
                     ],
                     if (_stage == 'email') ...[
@@ -340,15 +480,32 @@ class _PhoneScreenState extends State<PhoneScreen> {
                       ),
                     ],
                     if (_stage == 'name') ...[
-                      const Text('الاسم', style: _label),
+                      const Text('الاسم الثلاثي', style: _label),
                       const SizedBox(height: 6),
                       TextField(
                         key: const ValueKey('name'),
                         controller: _name,
                         keyboardType: TextInputType.name,
                         textCapitalization: TextCapitalization.words,
-                        textInputAction: TextInputAction.done,
-                        decoration: const InputDecoration(hintText: 'مثال: محمود خليفه'),
+                        decoration: const InputDecoration(hintText: 'مثال: محمود أحمد خليفه'),
+                      ),
+                    ],
+                    if (_stage == 'password') ...[
+                      const Text('كلمة السر', style: _label),
+                      const SizedBox(height: 6),
+                      TextField(
+                        key: const ValueKey('newpassword'),
+                        controller: _pass,
+                        obscureText: !_showPass,
+                        textDirection: TextDirection.ltr,
+                        decoration: InputDecoration(
+                          hintText: '٦ حروف أو أرقام على الأقل',
+                          suffixIcon: IconButton(
+                            icon: Icon(_showPass ? Icons.visibility_off : Icons.visibility,
+                                size: 18, color: muted),
+                            onPressed: () => setState(() => _showPass = !_showPass),
+                          ),
+                        ),
                       ),
                     ],
                     if (_error != null) ...[
@@ -368,13 +525,18 @@ class _PhoneScreenState extends State<PhoneScreen> {
                         height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                     : Text(buttonText[_stage]!),
               ),
-              if (_stage != 'phone')
+              if (_stage == 'auth') ...[
                 TextButton(
-                  onPressed: () => setState(() {
-                    _stage = 'phone';
-                    _error = null;
-                    _channel = 'sms';
-                  }),
+                  onPressed: _busy ? null : () => _startVerify(),
+                  child: const Text('حساب جديد'),
+                ),
+                TextButton(
+                  onPressed: _busy ? null : () => _startVerify(reset: true),
+                  child: const Text('نسيت كلمة السر؟'),
+                ),
+              ] else
+                TextButton(
+                  onPressed: () => _backToAuth(),
                   child: const Text('رجوع'),
                 ),
             ],
