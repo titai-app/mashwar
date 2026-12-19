@@ -24,6 +24,7 @@ class _DashboardState extends State<Dashboard> {
   String? storeId;
   String? storeName;
   bool? storeOpen;
+  String? storeAddress;
   List<Map<String, dynamic>> accounts = [];
   List<Map<String, dynamic>> storesList = [];
   bool accountsPendingOnly = true;
@@ -59,6 +60,7 @@ class _DashboardState extends State<Dashboard> {
             final st = await Api.storeById(storeId!);
             storeName = st?['name']?.toString();
             storeOpen = st?['is_open'] == true;
+            storeAddress = st?['address']?.toString();
           }
           items = (m['items'] as List? ?? [])
               .map((e) => Map<String, dynamic>.from(e as Map))
@@ -227,6 +229,47 @@ class _DashboardState extends State<Dashboard> {
     );
   }
 
+  Future<void> _editStoreDialog() async {
+    final name = TextEditingController(text: storeName ?? '');
+    final addr = TextEditingController(text: storeAddress ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('بيانات المحل'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم المحل')),
+            TextField(controller: addr, decoration: const InputDecoration(labelText: 'العنوان')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final d = await Api.merchantUpdateStore(
+      name: name.text.trim(),
+      address: addr.text.trim().isEmpty ? null : addr.text.trim(),
+    );
+    final r = d['result']?.toString();
+    if (r == 'ok') {
+      setState(() {
+        storeName = (d['name'] ?? name.text.trim()).toString();
+        if (d['address'] != null) storeAddress = d['address'].toString();
+      });
+      return;
+    }
+    _snack(switch (r) {
+      'exists' => 'فيه محل تاني بنفس الاسم.',
+      'bad_name' => 'اكتب اسم المحل صح.',
+      'unavailable' => 'التعديل مش متاح دلوقتي.',
+      _ => Api.resultText(r),
+    });
+  }
+
   Widget _storeSwitch() {
     final open = storeOpen == true;
     return Container(
@@ -256,6 +299,10 @@ class _DashboardState extends State<Dashboard> {
                       style: const TextStyle(fontSize: 11.5, color: Color(0xFF6B7280))),
               ],
             ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.edit_outlined, size: 19),
+            onPressed: _editStoreDialog,
           ),
           Switch(
             value: open,
