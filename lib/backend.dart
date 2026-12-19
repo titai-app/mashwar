@@ -36,7 +36,6 @@ class Backend {
   static Future<void> init() async {
     if (!enabled) return;
     await _loadSupaSession();
-    await _loadAppToken();
   }
 
   static const _supaKey = 'supa_access';
