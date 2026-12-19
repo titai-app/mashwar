@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'api.dart';
 import 'config.dart';
+import 'courier.dart';
 import 'dashboard.dart';
 import 'login.dart';
 
@@ -103,8 +104,17 @@ class _RootState extends State<Root> {
         ),
       );
     }
-    return Session.logged
-        ? Dashboard(onLogout: () => setState(() {}))
-        : LoginScreen(onDone: () => setState(() {}));
+    if (!Session.logged) return LoginScreen(onDone: () => setState(() {}));
+    return FutureBuilder<String>(
+      future: Api.myRole(),
+      builder: (context, snap) {
+        if (!snap.hasData) {
+          return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        }
+        return snap.data == 'courier'
+            ? CourierHome(onLogout: () => setState(() {}))
+            : Dashboard(onLogout: () => setState(() {}));
+      },
+    );
   }
 }
