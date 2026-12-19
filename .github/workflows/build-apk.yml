@@ -64,6 +64,12 @@ jobs:
           sed -i 's/android:label="mashwar"/android:label="مشوار"/' android/app/src/main/AndroidManifest.xml
           grep -n 'android:label' android/app/src/main/AndroidManifest.xml
 
+      - name: Maven mirror for Gradle
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp tools/gradle-init.gradle ~/.gradle/init.d/maven-mirror.gradle
+          echo "mirror installed"
+
       - name: Dependencies
         run: flutter pub get
 
