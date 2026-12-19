@@ -155,6 +155,8 @@ class _CartScreenState extends State<CartScreen> {
                 const SizedBox(height: 6),
                 TextField(
                   controller: _address,
+                  keyboardType: TextInputType.streetAddress,
+                  textCapitalization: TextCapitalization.words,
                   maxLines: 2,
                   decoration: const InputDecoration(hintText: 'اسم الشارع، رقم العمارة، الدور، علامة مميزة'),
                 ),
@@ -170,7 +172,11 @@ class _CartScreenState extends State<CartScreen> {
                 const SizedBox(height: 12),
                 const Text('ملاحظات (اختياري)', style: _label),
                 const SizedBox(height: 6),
-                TextField(controller: _notes, decoration: const InputDecoration(hintText: 'مثال: من غير بصل')),
+                TextField(
+                  controller: _notes,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(hintText: 'مثال: من غير بصل'),
+                ),
                 if (_error != null) ...[
                   const SizedBox(height: 8),
                   Text(_error!,
