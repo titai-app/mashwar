@@ -571,3 +571,110 @@ grant execute on function get_order(uuid, text) to anon, authenticated;
 
 -- ملاحظة: ترقية حساب محمود لصاحب التطبيق بتتعمل مرة واحدة من هنا:
 -- update profiles set role = 'owner' where id = (select id from auth.users where email = 'الايميل');
+
+-- ============================================================
+-- الدليفري (إضافة): نوع الحساب، الموافقة، الإتاحة، أجر المشوار، حالات المشوار
+-- ============================================================
+
+alter table profiles add column if not exists is_approved boolean not null default false;
+alter table profiles add column if not exists is_available boolean not null default false;
+alter table profiles add column if not exists address text;
+alter table orders add column if not exists courier_fee int not null default 0;
+alter table orders add column if not exists distance_km numeric(5,1);
+
+do $$ begin alter type order_status add value if not exists 'accepted'; exception when others then null; end $$;
+do $$ begin alter type order_status add value if not exists 'picked_up'; exception when others then null; end $$;
+
+-- الدليفري يشوف المشاوير المتاحة (طلبات جاهزة بدون دليفري)
+drop policy if exists orders_courier_pool on orders;
+create policy orders_courier_pool on orders for select to authenticated
+  using (
+    my_role() = 'courier'
+    and status in ('preparing', 'accepted')
+    and (courier_id is null or courier_id = auth.uid())
+  );
+
+-- الدليفري يقبل مشوار: يحسب أجره ويحجزه لنفسه
+create or replace function accept_job(p_order uuid) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v orders; v_me profiles; v_fee int;
+begin
+  select * into v_me from profiles where id = auth.uid();
+  if v_me.id is null or v_me.role <> 'courier' then
+    return jsonb_build_object('result', 'not_courier');
+  end if;
+  if not coalesce(v_me.is_approved, false) then
+    return jsonb_build_object('result', 'not_approved');
+  end if;
+  select * into v from orders where id = p_order;
+  if v.id is null then return jsonb_build_object('result', 'not_found'); end if;
+  if v.courier_id is not null then return jsonb_build_object('result', 'taken'); end if;
+  if v.status <> 'preparing' then return jsonb_build_object('result', 'not_available'); end if;
+  v_fee := greatest(10, round(coalesce(v.total, 0) * 0.15));
+  update orders
+     set courier_id = auth.uid(),
+         courier_name = coalesce(v_me.name, 'دليفري'),
+         status = 'accepted',
+         courier_fee = v_fee
+   where id = p_order;
+  return jsonb_build_object('result', 'accepted', 'courier_fee', v_fee);
+end $$;
+
+-- الدليفري يغيّر حالة مشواره: accepted / picked_up / on_the_way / delivered
+create or replace function set_job_status(p_order uuid, p_status text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v orders;
+begin
+  if p_status not in ('accepted', 'picked_up', 'on_the_way', 'delivered') then
+    return jsonb_build_object('result', 'bad_status');
+  end if;
+  select * into v from orders where id = p_order;
+  if v.id is null then return jsonb_build_object('result', 'not_found'); end if;
+  if v.courier_id is distinct from auth.uid() then return jsonb_build_object('result', 'not_yours'); end if;
+  update orders set status = p_status::order_status where id = p_order;
+  return jsonb_build_object('result', 'ok', 'status', p_status);
+end $$;
+
+-- الدليفري يسيّب المشوار
+create or replace function release_job(p_order uuid) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v orders;
+begin
+  select * into v from orders where id = p_order;
+  if v.id is null then return jsonb_build_object('result', 'not_found'); end if;
+  if v.courier_id is distinct from auth.uid() then return jsonb_build_object('result', 'not_yours'); end if;
+  if v.status in ('picked_up', 'on_the_way', 'delivered') then
+    return jsonb_build_object('result', 'too_late');
+  end if;
+  update orders set courier_id = null, courier_name = null, courier_fee = 0, status = 'preparing'
+   where id = p_order;
+  return jsonb_build_object('result', 'released');
+end $$;
+
+-- الدليفري يغيّر إتاحته
+create or replace function set_availability(p_ok boolean) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  update profiles set is_available = p_ok where id = auth.uid();
+  return jsonb_build_object('result', 'ok', 'is_available', p_ok);
+end $$;
+
+-- صاحب التطبيق يوافق على حساب أو يوقفه
+create or replace function approve_account(p_id uuid, p_ok boolean default true) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not is_owner() then return jsonb_build_object('result', 'not_allowed'); end if;
+  update profiles set is_approved = p_ok where id = p_id;
+  return jsonb_build_object('result', 'ok', 'is_approved', p_ok);
+end $$;
+
+revoke execute on function accept_job(uuid) from public;
+grant execute on function accept_job(uuid) to authenticated;
+revoke execute on function set_job_status(uuid, text) from public;
+grant execute on function set_job_status(uuid, text) to authenticated;
+revoke execute on function release_job(uuid) from public;
+grant execute on function release_job(uuid) to authenticated;
+revoke execute on function set_availability(boolean) from public;
+grant execute on function set_availability(boolean) to authenticated;
+revoke execute on function approve_account(uuid, boolean) from public;
+grant execute on function approve_account(uuid, boolean) to authenticated;
