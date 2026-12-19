@@ -147,6 +147,10 @@ class _PhoneScreenState extends State<PhoneScreen> {
       AppState.instance.signIn(name.isEmpty ? 'عميل' : name, p);
       return;
     }
+    if (r == 'pending_approval') {
+      setState(() => _error = 'حسابك مستني موافقة صاحب التطبيق. جرّب تدخل بعد ما يتم.');
+      return;
+    }
     if (r == 'password_not_set') {
       _claim = true;
       _reset = true;
