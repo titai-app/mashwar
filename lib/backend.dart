@@ -15,15 +15,100 @@ import 'state.dart';
 class Backend {
   static bool get enabled => BackendConfig.enabled;
 
+  /// توكن جلسة سوبابيز المجهولة (عشان يبقى فيه auth.uid للبروفايل).
+  static String? supaToken;
+
+  /// توكن الحساب اللي راجع من account_login / account_register.
+  static String? appToken;
+
   static Map<String, String> get _headers => {
         'apikey': BackendConfig.anonKey,
-        'Authorization': 'Bearer ${BackendConfig.anonKey}',
+        'Authorization': 'Bearer ${supaToken ?? BackendConfig.anonKey}',
         'Content-Type': 'application/json',
       };
 
   static Uri _rest(String path) => Uri.parse('${BackendConfig.url}/rest/v1/$path');
 
-  static Future<void> init() async {}
+  static Future<void> init() async {
+    if (!enabled) return;
+    await _loadSupaSession();
+    await _loadAppToken();
+  }
+
+  static const _supaKey = 'supa_access';
+  static const _supaRefresh = 'supa_refresh';
+
+  static Future<void> _loadSupaSession() async {
+    supaToken = await _secure.read(key: _supaKey);
+    final refresh = await _secure.read(key: _supaRefresh);
+    if (supaToken != null && refresh != null && refresh.isNotEmpty) {
+      await _refreshSupa(refresh);
+    }
+  }
+
+  static Future<void> _saveSupaSession(String access, String refresh) async {
+    supaToken = access;
+    await _secure.write(key: _supaKey, value: access);
+    await _secure.write(key: _supaRefresh, value: refresh);
+  }
+
+  static Future<bool> _refreshSupa(String refresh) async {
+    try {
+      final res = await http
+          .post(Uri.parse('${BackendConfig.url}/auth/v1/token?grant_type=refresh_token'),
+              headers: {'apikey': BackendConfig.anonKey, 'Content-Type': 'application/json'},
+              body: jsonEncode({'refresh_token': refresh}))
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode >= 300) return false;
+      final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final a = j['access_token']?.toString();
+      final r = j['refresh_token']?.toString();
+      if (a == null || r == null) return false;
+      await _saveSupaSession(a, r);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// دخول مجهول لسوبابيز — لازم مع أول تشغيل عشان البروفايل.
+  static Future<bool> ensureAnonymous() async {
+    if (!enabled) return false;
+    if (supaToken != null && supaToken!.isNotEmpty) return true;
+    try {
+      final res = await http
+          .post(Uri.parse('${BackendConfig.url}/auth/v1/signup'),
+              headers: {'apikey': BackendConfig.anonKey, 'Content-Type': 'application/json'},
+              body: jsonEncode({'data': {}, 'gotrue_meta_security': {}}))
+          .timeout(const Duration(seconds: 25));
+      if (res.statusCode >= 300) return false;
+      final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final a = j['access_token']?.toString();
+      final r = j['refresh_token']?.toString();
+      if (a == null || r == null) return false;
+      await _saveSupaSession(a, r);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// بيربط توكن الحساب بالبروفايل على السيرفر.
+  static Future<Map<String, dynamic>?> ensureProfile() async {
+    final t = appToken;
+    if (t == null || t.isEmpty) return null;
+    await ensureAnonymous();
+    try {
+      final res = await http
+          .post(_rpc('ensure_profile'), headers: _headers,
+              body: jsonEncode({'p_token': t}))
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode >= 300) return null;
+      return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
 
   // ================= الحساب الثابت: رقم + كلمة سر + توكن جلسة =================
 
@@ -33,9 +118,24 @@ class Backend {
   );
 
   /// التوكن بيتخزن في التخزين الآمن، ويتمسح عند الخروج.
-  static Future<void> saveToken(String t) => _secure.write(key: _tokenKey, value: t);
-  static Future<String?> sessionToken() => _secure.read(key: _tokenKey);
-  static Future<void> clearToken() => _secure.delete(key: _tokenKey);
+  static Future<void> saveToken(String t) async {
+    appToken = t;
+    await _secure.write(key: _tokenKey, value: t);
+  }
+
+  static Future<void> _loadAppToken() async {
+    appToken = await _secure.read(key: _tokenKey);
+  }
+
+  static Future<String?> sessionToken() async {
+    appToken ??= await _secure.read(key: _tokenKey);
+    return appToken;
+  }
+
+  static Future<void> clearToken() async {
+    appToken = null;
+    await _secure.delete(key: _tokenKey);
+  }
 
   /// رقم ثابت للجهاز — جهاز واحد وحساب واحد.
   static Future<String> deviceId() async {
@@ -136,6 +236,29 @@ class Backend {
                 'p_phone': phone,
                 'p_new_password': newPassword,
                 'p_old_password': oldPassword,
+                'p_verify_token': verifyTicket,
+              }))
+          .timeout(const Duration(seconds: 25));
+      if (res.statusCode >= 300) return {'result': 'error'};
+      return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    } catch (e) {
+      return {'result': 'error'};
+    }
+  }
+
+  /// تعيين كلمة سر المالك أول مرة (بعد كود التحقق).
+  static Future<Map<String, dynamic>?> ownerClaimPassword({
+    required String phone,
+    required String newPassword,
+    required String verifyTicket,
+  }) async {
+    if (!enabled) return {'result': 'offline'};
+    try {
+      final res = await http
+          .post(_rpc('owner_claim_password'), headers: _headers,
+              body: jsonEncode({
+                'p_phone': phone,
+                'p_new_password': newPassword,
                 'p_verify_token': verifyTicket,
               }))
           .timeout(const Duration(seconds: 25));
