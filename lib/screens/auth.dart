@@ -16,11 +16,9 @@ const demoPhones = <String>['01012345678', '01023278289'];
 /// اسم ثلاثي: ٣ مقاطع على الأقل، حروف عربية أو إنجليزية بس، من غير أرقام أو رموز.
 bool isFullName(String raw) {
   final t = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
-  if (t.isEmpty) return false;
-  final parts = t.split(' ');
-  if (parts.length < 3) return false;
-  if (!RegExp(r'^[ء-يa-zA-Z ]+$').hasMatch(t)) return false;
-  return parts.every((p) => p.length >= 2);
+  if (t.length < 5) return false;
+  if (t.split(' ').length < 3) return false;
+  return RegExp(r'^[\u0621-\u064Aa-zA-Z ]+$').hasMatch(t);
 }
 
 class PhoneScreen extends StatefulWidget {
@@ -48,6 +46,8 @@ class _PhoneScreenState extends State<PhoneScreen> {
   bool _busy = false;
   bool _showPass = false;
   String? _error;
+  String? _rawError; // نص خطأ Firebase الأصلي (للتشخيص)
+  bool _canEmail = false; // يظهر زر الإيميل بعد فشل SMS
 
   @override
   void dispose() {
@@ -78,12 +78,32 @@ class _PhoneScreenState extends State<PhoneScreen> {
     });
   }
 
-  void _toEmailFallback(String reason) {
+  /// فشل إرسال SMS: منعرضش الإيميل غير لما تخلص الرسايل، وغير كده نقول السبب.
+  void _smsFailed(String code, String? message, {String? extra}) {
+    final raw = 'Firebase: $code${(message == null || message.isEmpty) ? '' : ' — $message'}'
+        '${extra == null ? '' : ' | $extra'}';
+    final limitHit = code == 'too-many-requests' ||
+        code == 'quota-exceeded' ||
+        (message ?? '').toLowerCase().contains('quota');
+    final reason = switch (code) {
+      'too-many-requests' || 'quota-exceeded' => 'خلصت رسايل النهاردة. تقدر تدخل بالبريد الإلكتروني دلوقتي.',
+      'operation-not-allowed' => 'إرسال الرسايل مش مفعّل للمنطقة دي في إعدادات Firebase.',
+      'app-not-authorized' => 'إعداد Firebase للتطبيق ناقص (بصمة التطبيق SHA-1).',
+      'invalid-phone-number' => 'الرقم مش صحيح. اكتب 11 رقم يبدأ بـ 01.',
+      'missing-phone-number' => 'اكتب رقم الموبايل.',
+      'network-request-failed' => 'النت قطع. اتأكد من الاتصال وجرّب تاني.',
+      'internal-error' => 'خطأ من خدمة الرسايل. جرّب تاني بعد شوية.',
+      _ => 'مش قادرين نبعت الرسالة دلوقتي. جرّب تاني.',
+    };
     setState(() {
-      _channel = 'email';
-      _stage = 'email';
-      _error = reason;
       _busy = false;
+      _error = reason;
+      _rawError = raw;
+      _canEmail = true;
+      if (limitHit) {
+        _channel = 'email';
+        _stage = 'email';
+      }
     });
   }
 
@@ -103,7 +123,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
   Future<void> _login() async {
     final p = _normalize(_phone.text);
     if (!RegExp(r'^01[0-9]{9}$').hasMatch(p)) {
-      setState(() => _error = 'اكتب رقم موبايل مصري صح (11 رقم يبدأ ب 01)');
+      setState(() => _error = 'الرقم لازم 11 رقم يبدأ بـ 01');
       return;
     }
     if (_pass.text.isEmpty) {
@@ -146,7 +166,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
   Future<void> _startVerify({bool reset = false}) async {
     final p = _normalize(_phone.text);
     if (!RegExp(r'^01[0-9]{9}$').hasMatch(p)) {
-      setState(() => _error = 'اكتب رقم موبايل مصري صح (11 رقم يبدأ ب 01)');
+      setState(() => _error = 'الرقم لازم 11 رقم يبدأ بـ 01');
       return;
     }
     setState(() {
@@ -180,9 +200,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
           } catch (_) {}
         },
         verificationFailed: (e) {
-          _toEmailFallback(
-            'الرسايل مش متاحة دلوقتي (${e.code}). اكتب إيميلك ونبعتلك كود عليه.',
-          );
+          _smsFailed(e.code, e.message);
         },
         codeSent: (id, _) {
           if (!mounted) return;
@@ -197,7 +215,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
       );
       if (mounted && _stage == 'auth') setState(() => _busy = false);
     } catch (e) {
-      _toEmailFallback('تعذّر إرسال الرسالة. اكتب إيميلك ونبعتلك كود عليه.');
+      _smsFailed('client-error', e.toString());
     }
   }
 
@@ -558,6 +576,12 @@ class _PhoneScreenState extends State<PhoneScreen> {
                           style: const TextStyle(
                               fontSize: 11.5, color: Color(0xFFD13A3F), fontWeight: FontWeight.w700)),
                     ],
+                    if (_rawError != null) ...[
+                      const SizedBox(height: 4),
+                      Text(_rawError!,
+                          style: const TextStyle(fontSize: 9.5, color: Color(0xFF9CA3AF)),
+                          textDirection: TextDirection.ltr),
+                    ],
                   ],
                 ),
               ),
@@ -569,6 +593,17 @@ class _PhoneScreenState extends State<PhoneScreen> {
                         height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                     : Text(buttonText[_stage]!),
               ),
+              if (_canEmail && _stage != 'email')
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() {
+                            _stage = 'email';
+                            _channel = 'email';
+                            _error = null;
+                          }),
+                  child: const Text('جرّب البريد الإلكتروني بدلًا من الرسالة'),
+                ),
               if (_stage == 'auth') ...[
                 TextButton(
                   onPressed: _busy ? null : () => _startVerify(),
