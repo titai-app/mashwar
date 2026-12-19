@@ -164,6 +164,22 @@ class _PhoneScreenState extends State<PhoneScreen> {
 
   // ---------------- حساب جديد / استعادة ----------------
   Future<void> _startVerify({bool reset = false}) async {
+    if (!BackendConfig.smsVerification) {
+      final p0 = _normalize(_phone.text);
+      if (!RegExp(r'^01[0-9]{9}$').hasMatch(p0)) {
+        setState(() => _error = 'الرقم لازم 11 رقم يبدأ بـ 01');
+        return;
+      }
+      setState(() {
+        _phone.text = p0;
+        _ticket = '';
+        _signup = true;
+        _reset = reset;
+        _error = null;
+        _stage = _claim ? 'password' : 'name';
+      });
+      return;
+    }
     final p = _normalize(_phone.text);
     if (!RegExp(r'^01[0-9]{9}$').hasMatch(p)) {
       setState(() => _error = 'الرقم لازم 11 رقم يبدأ بـ 01');
@@ -342,10 +358,18 @@ class _PhoneScreenState extends State<PhoneScreen> {
     });
 
     final ticket = _ticket ?? '';
-    if (ticket.isEmpty) {
+    if (ticket.isEmpty && BackendConfig.smsVerification) {
       setState(() {
         _busy = false;
         _error = 'محتاجين نتأكد من رقمك تاني. ارجع وجرّب.';
+      });
+      return;
+    }
+
+    if (_claim && !BackendConfig.smsVerification) {
+      setState(() {
+        _busy = false;
+        _error = 'حساب المالك محتاج تعيين كلمة السر من الإدارة دلوقتي. كلّم صاحب التطبيق.';
       });
       return;
     }
