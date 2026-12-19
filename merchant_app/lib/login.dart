@@ -16,6 +16,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final name = TextEditingController();
   final phone = TextEditingController();
   bool signup = false;
+  String role = 'merchant';
+  final address = TextEditingController();
   bool busy = false;
   String? error;
 
@@ -26,7 +28,12 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       if (signup) {
-        await Api.signup(email.text.trim(), pass.text, name.text.trim(), phone.text.trim());
+        if (role == 'courier') {
+          await Api.signupCourier(
+              email.text.trim(), pass.text, name.text.trim(), phone.text.trim(), address.text.trim());
+        } else {
+          await Api.signup(email.text.trim(), pass.text, name.text.trim(), phone.text.trim());
+        }
       } else {
         await Api.login(email.text.trim(), pass.text);
       }
@@ -63,6 +70,48 @@ class _LoginScreenState extends State<LoginScreen> {
                     style: const TextStyle(fontSize: 14, color: Color(0xFF5B6B63))),
                 const SizedBox(height: 24),
                 if (signup) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setState(() => role = 'merchant'),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            decoration: BoxDecoration(
+                              color: role == 'merchant' ? brand : Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFDCE7E1)),
+                            ),
+                            child: Text('محل',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: role == 'merchant' ? Colors.white : brandDark)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setState(() => role = 'courier'),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            decoration: BoxDecoration(
+                              color: role == 'courier' ? brand : Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFDCE7E1)),
+                            ),
+                            child: Text('دليفري',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: role == 'courier' ? Colors.white : brandDark)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: name,
                     keyboardType: TextInputType.name,
@@ -75,6 +124,15 @@ class _LoginScreenState extends State<LoginScreen> {
                     keyboardType: TextInputType.phone,
                     decoration: const InputDecoration(labelText: 'رقم الموبايل', border: OutlineInputBorder()),
                   ),
+                  if (role == 'courier') ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: address,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(
+                          labelText: 'عنوانك (المنطقة)', border: OutlineInputBorder()),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                 ],
                 TextField(
