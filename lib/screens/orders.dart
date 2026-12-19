@@ -463,13 +463,44 @@ class TrackScreen extends StatefulWidget {
 
 class _TrackScreenState extends State<TrackScreen> {
   Timer? _timer;
+  Map<String, dynamic>? remote;
+  bool busy = false;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+    _refresh();
+    _timer = Timer.periodic(const Duration(seconds: 8), (_) {
+      _refresh();
       if (mounted) setState(() {});
     });
+  }
+
+  Future<void> _refresh() async {
+    final o = AppState.instance.order;
+    if (o?.remoteId == null || !Backend.enabled) return;
+    final r = await Backend.getOrder(o!.remoteId!, o.phone);
+    if (r != null && mounted) {
+      setState(() {
+        remote = r;
+        o.remoteStatus = r['status']?.toString();
+        if (r['total'] is num) o.remoteTotal = (r['total'] as num).toInt();
+      });
+      await AppState.instance.saveOrder();
+    }
+  }
+
+  int _stepOf(String? st) {
+    switch (st) {
+      case 'preparing':
+        return 1;
+      case 'on_the_way':
+        return 2;
+      case 'delivered':
+        return 3;
+      default:
+        return 0;
+    }
   }
 
   @override
@@ -498,7 +529,12 @@ class _TrackScreenState extends State<TrackScreen> {
             ['في الطريق', 'الدليفري شايل طلبك وجاي عليك', Icons.delivery_dining],
             ['وصل', 'طلبك وصل — بالهنا والشفا', Icons.home],
           ];
-    final step = o.step;
+    final live = o.remoteStatus;
+    final canceled = live == 'canceled';
+    final step = live == null ? o.step : _stepOf(live);
+    final courierName = remote?['courier_name']?.toString();
+    final courierPhoto = remote?['courier_photo']?.toString();
+    final serverTotal = (remote?['total'] as num?)?.toInt() ?? o.remoteTotal;
 
     return Scaffold(
       appBar: AppBar(title: Text('طلب رقم ${o.id}')),
@@ -514,7 +550,9 @@ class _TrackScreenState extends State<TrackScreen> {
                 Text(parcel ? 'تتبع الشحنة' : 'تتبع الطلب',
                     style: const TextStyle(color: Color(0xE6FFFFFF), fontSize: 12, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 8),
-                Text(step == 3 ? (parcel ? 'الطرد وصل' : 'طلبك وصل') : (parcel ? 'طردك في الطريق' : 'طلبك في الطريق'),
+                Text(canceled
+                        ? 'الطلب اتلغى'
+                        : (step == 3 ? (parcel ? 'الطرد وصل' : 'طلبك وصل') : (parcel ? 'طردك في الطريق' : 'طلبك في الطريق')),
                     style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 4),
                 Text(parcel ? 'بنوصّل الطرد بأمان، والسعر عند الاستلام' : 'الدفع عند الاستلام',
@@ -598,12 +636,74 @@ class _TrackScreenState extends State<TrackScreen> {
                         const SizedBox(height: 6),
                       ]),
                 const Divider(height: 18),
-                _line('الإجمالي (عند الاستلام)', money(o.total), bold: true),
+                _line('الإجمالي (عند الاستلام)', money(serverTotal ?? o.total), bold: true),
               ],
             ),
           ),
+          if (courierName != null && courierName.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: line),
+              ),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 22,
+                    backgroundColor: brandSoft,
+                    backgroundImage: (courierPhoto != null && courierPhoto.isNotEmpty) ? NetworkImage(courierPhoto) : null,
+                    child: (courierPhoto == null || courierPhoto.isEmpty)
+                        ? const Icon(Icons.delivery_dining, color: brandDark)
+                        : null,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('الدليفري', style: TextStyle(fontSize: 11, color: muted, fontWeight: FontWeight.w700)),
+                        Text(courierName, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: brandDark)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
-          if (step < 3)
+          if (live == 'received' && o.remoteId != null)
+            OutlinedButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setState(() => busy = true);
+                      final res = await Backend.cancelOrder(o.remoteId!, o.phone);
+                      setState(() => busy = false);
+                      if (res == 'canceled') {
+                        o.remoteStatus = 'canceled';
+                        await AppState.instance.saveOrder();
+                        setState(() {});
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('تم إلغاء الطلب')),
+                          );
+                        }
+                      } else if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('المحل بدأ يجهز الطلب — الإلغاء مش متاح دلوقتي')),
+                        );
+                      }
+                    },
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(46),
+                side: const BorderSide(color: Color(0xFFE7C4C4)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
+              child: Text(busy ? 'بيتم الإلغاء…' : 'إلغاء الطلب',
+                  style: const TextStyle(color: Color(0xFFB3261E), fontWeight: FontWeight.w800)),
+            ),
+          if (live == null && step < 3)
             OutlinedButton(
               onPressed: () async {
                 o.fastForward();
@@ -631,8 +731,10 @@ class _TrackScreenState extends State<TrackScreen> {
               color: const Color(0xFFF7FBF8), borderRadius: BorderRadius.circular(12),
               border: Border.all(color: const Color(0xFFD9E8DE)),
             ),
-            child: const Text(
-              'التتبع في النسخة دي بيتحرك لوحده للعرض. مع السيرفر هيبقى من المحل والدليفري فعليًا، ومعاه إشعارات.',
+            child: Text(
+              live == null
+                  ? 'التتبع في النسخة دي بيتحرك لوحده للعرض. مع السيرفر هيبقى من المحل والدليفري فعليًا.'
+                  : 'التتبع بيتحدّث من السيرفر كل ثانية بثانية — الحالة والإجمالي من المحل والدليفري.',
               style: TextStyle(fontSize: 11.5, color: Color(0xFF3F6353), fontWeight: FontWeight.w600, height: 1.5),
             ),
           ),
