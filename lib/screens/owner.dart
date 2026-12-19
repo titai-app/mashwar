@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../auth.dart';
 import '../backend.dart';
 import '../data.dart';
 import '../state.dart';
@@ -33,7 +34,7 @@ class _OwnerOrdersScreenState extends State<OwnerOrdersScreen> {
       _busy = true;
       _error = null;
     });
-    final token = await Backend.sessionToken();
+    final token = await Auth.sessionToken();
     if (token == null || token.isEmpty) {
       setState(() {
         _busy = false;
@@ -41,7 +42,7 @@ class _OwnerOrdersScreenState extends State<OwnerOrdersScreen> {
       });
       return;
     }
-    final res = await Backend.ownerOrders(token);
+    final res = await Auth.ownerOrders(token);
     if (!mounted) return;
     setState(() => _busy = false);
     final r = res?['result']?.toString();
