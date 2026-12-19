@@ -552,9 +552,9 @@ class Api {
   static Future<Map<String, dynamic>> approveAccountPhone(String phone, bool ok) =>
       _appRpc('approve_account_phone', {'p_phone': phone, 'p_ok': ok});
 
-  static Future<Map<String, dynamic>> ownerSetRole(String phone, String role) async {
+  static Future<Map<String, dynamic>> ownerSetRole(String id, String role) async {
     try {
-      return await _appRpc('owner_set_role', {'p_phone': phone, 'p_role': role});
+      return await _appRpc('owner_set_role', {'p_id': id, 'p_role': role});
     } on ApiError {
       return {'result': 'unavailable'};
     }
