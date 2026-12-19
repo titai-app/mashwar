@@ -5,6 +5,7 @@ import '../data.dart';
 import '../main.dart';
 import '../state.dart';
 import 'orders.dart';
+import 'owner.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -105,6 +106,17 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
+            if (state.ownerMode) ...[
+              const SizedBox(height: 12),
+              _BigCard(
+                title: 'لوحة المالك',
+                sub: 'كل الطلبات وحل مشاكل العملاء',
+                icon: Icons.admin_panel_settings_outlined,
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const OwnerOrdersScreen()),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             SizedBox(
               height: 62,
