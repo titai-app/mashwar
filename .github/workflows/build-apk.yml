@@ -64,6 +64,19 @@ jobs:
           sed -i 's/android:label="mashwar"/android:label="مشوار"/' android/app/src/main/AndroidManifest.xml
           grep -n 'android:label' android/app/src/main/AndroidManifest.xml
 
+      - name: Ensure INTERNET permission in the release manifest
+        run: |
+          set -e
+          M=android/app/src/main/AndroidManifest.xml
+          if grep -q 'android.permission.INTERNET' "$M"; then
+            echo "INTERNET already present"
+          else
+            sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$M"
+            echo "INTERNET added"
+          fi
+          grep -n 'INTERNET' "$M"
+          grep -n 'android:label' "$M"
+
       - name: Dependencies
         run: flutter pub get
 
@@ -144,6 +157,7 @@ jobs:
           SO=lib/arm64-v8a/libapp.so
           unzip -p "$APK" "$SO" | grep -qa "create_order" && echo "OK: create_order RPC referenced"
           unzip -p "$APK" "$SO" | grep -qa "MashwarApp" && echo "OK: app code present"
+          unzip -p "$APK" AndroidManifest.xml | strings | grep -q 'android.permission.INTERNET' && echo "OK: INTERNET permission inside the APK"
 
       - name: Verify live server connection
         env:
