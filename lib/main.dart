@@ -10,7 +10,6 @@ import 'state.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Backend.init();
   runApp(const MashwarApp());
 }
 
