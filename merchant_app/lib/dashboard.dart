@@ -22,6 +22,8 @@ class _DashboardState extends State<Dashboard> {
   List<Map<String, dynamic>> orders = [];
   List<Map<String, dynamic>> items = [];
   String? storeId;
+  String? storeName;
+  bool? storeOpen;
   List<Map<String, dynamic>> accounts = [];
   List<Map<String, dynamic>> storesList = [];
   bool accountsPendingOnly = true;
@@ -53,6 +55,11 @@ class _DashboardState extends State<Dashboard> {
         final m = await Api.merchantItems();
         if (m['result'] == 'ok') {
           storeId = m['store_id']?.toString();
+          if (storeId != null) {
+            final st = await Api.storeById(storeId!);
+            storeName = st?['name']?.toString();
+            storeOpen = st?['is_open'] == true;
+          }
           items = (m['items'] as List? ?? [])
               .map((e) => Map<String, dynamic>.from(e as Map))
               .toList();
@@ -188,6 +195,7 @@ class _DashboardState extends State<Dashboard> {
                   if (isOwner && tab == 2) ..._accountsView(),
                   if (isOwner && tab == 3) ..._reportView(),
                   if ((!isOwner && tab == 1)) ..._menuView(),
+                  if (!isOwner && storeId != null && tab == 0) _storeSwitch(),
                   if (tab == 0) ..._ordersView(),
                 ],
               ),
@@ -215,6 +223,52 @@ class _DashboardState extends State<Dashboard> {
             OutlinedButton(onPressed: _load, child: const Text('تحديث')),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _storeSwitch() {
+    final open = storeOpen == true;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: open ? const Color(0xFFECFDF5) : const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: open ? const Color(0xFFA7F3D0) : const Color(0xFFFECACA)),
+      ),
+      child: Row(
+        children: [
+          Icon(open ? Icons.storefront : Icons.store_mall_directory_outlined,
+              size: 20, color: open ? const Color(0xFF15803D) : const Color(0xFFB91C1C)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(open ? 'محلك مفتوح' : 'محلك مقفول',
+                    style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: open ? const Color(0xFF15803D) : const Color(0xFFB91C1C))),
+                if (storeName != null)
+                  Text(storeName!,
+                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF6B7280))),
+              ],
+            ),
+          ),
+          Switch(
+            value: open,
+            onChanged: (v) async {
+              final d = await Api.merchantStoreOpen(v);
+              if (d['result'] == 'ok') {
+                setState(() => storeOpen = v);
+              } else {
+                _snack(Api.resultText(d['result']));
+              }
+            },
+          ),
+        ],
       ),
     );
   }
