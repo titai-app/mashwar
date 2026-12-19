@@ -146,6 +146,15 @@ jobs:
           print('signing appended')
           PY2
 
+      - name: Analyze sources
+        run: |
+          set +e
+          flutter analyze --no-pub > /tmp/an.txt 2>&1
+          echo "---- analyze tail ----"
+          grep -E "error •|Error:" /tmp/an.txt | head -20 || true
+          tail -5 /tmp/an.txt
+          if grep -q "error •" /tmp/an.txt; then exit 1; fi
+
       - name: Build release APK
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
