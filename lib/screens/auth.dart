@@ -128,6 +128,8 @@ class _PhoneScreenState extends State<PhoneScreen> {
         'bad_credentials' => 'البريد/الرقم أو كلمة السر غلط.',
         'locked' => 'محاولات كتير. استنى ٥ دقايق.',
         'password_not_set' => 'كلمة السر مش متظبطة، كلّم صاحب التطبيق.',
+        'suspended' => 'حسابك موقوف. كلّم صاحب التطبيق.',
+        'use_email' => 'ادخل ببريدك الإلكتروني.',
         _ => 'مش قادرين ندخل دلوقتي. جرّب تاني.',
       };
     });
@@ -221,16 +223,14 @@ class _PhoneScreenState extends State<PhoneScreen> {
     }
 
     final res = await Auth.accountRegister(
-      name: name,
+      email: email,
+      name: _role == 'merchant' ? _storeName.text.trim() : name,
       password: _pass.text,
       phone: phone,
-      email: email,
       role: _role,
-      photoUrl: photoUrl,
-      verifyTicket: null,
       age: _role == 'merchant' ? null : int.tryParse(_age.text.trim()),
       address: _address.text.trim().isEmpty ? null : _address.text.trim(),
-      wallet: _wallet.text.trim().isEmpty ? null : _wallet.text.trim(),
+      photoUrl: photoUrl,
     );
     if (!mounted) return;
     setState(() => _busy = false);
@@ -239,7 +239,10 @@ class _PhoneScreenState extends State<PhoneScreen> {
       AppState.instance.ownerMode = false;
       if (_role == 'merchant') {
         await Api.merchantCreateStore(
-            name: _storeName.text.trim(), address: _address.text.trim().isEmpty ? null : _address.text.trim());
+          name: _storeName.text.trim(),
+          address: _address.text.trim().isEmpty ? null : _address.text.trim(),
+          cashPhone: _wallet.text.trim().isEmpty ? null : _wallet.text.trim(),
+        );
       }
       await Auth.ensureAnonymous();
       await Auth.ensureProfile();
