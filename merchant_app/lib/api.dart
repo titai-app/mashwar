@@ -72,7 +72,7 @@ class Session {
 class Api {
   static Map<String, String> get _h => {
         'apikey': BackendConfig.anonKey,
-        'Authorization': 'Bearer ${Session.token ?? BackendConfig.anonKey}',
+        'Authorization': 'Bearer ${supaToken ?? Session.token ?? BackendConfig.anonKey}',
       };
 
   static Map<String, String> get _hj => {..._h, 'Content-Type': 'application/json'};
@@ -343,7 +343,7 @@ class Api {
           Uri.parse('${BackendConfig.url}/storage/v1/object/courier-photos/$path'),
           headers: {
             'apikey': BackendConfig.anonKey,
-            'Authorization': 'Bearer ${Session.token ?? BackendConfig.anonKey}',
+            'Authorization': 'Bearer ${supaToken ?? Session.token ?? BackendConfig.anonKey}',
             'Content-Type': 'image/jpeg',
             'x-upsert': 'true',
           },
@@ -417,6 +417,65 @@ class Api {
   }
 
   /// دخول بالرقم وكلمة السر (دليفري أو مالك) — بيرجّع توكن جلسة.
+  /// جلسة سوبابيز مجهولة — مطلوبة لرفع صورة المندوب على التخزين.
+  static String? supaToken;
+
+  static Future<bool> ensureAnonymous() async {
+    if (!BackendConfig.enabled) return false;
+    if (supaToken != null && supaToken!.isNotEmpty) return true;
+    try {
+      final r = await http.post(Uri.parse('${BackendConfig.url}/auth/v1/signup'),
+          headers: {'apikey': BackendConfig.anonKey, 'Content-Type': 'application/json'},
+          body: jsonEncode({'data': {}, 'gotrue_meta_security': {}})).timeout(const Duration(seconds: 25));
+      if (r.statusCode >= 300) return false;
+      final j = _asMap(r);
+      final t = j['access_token']?.toString();
+      if (t == null) return false;
+      supaToken = t;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// حالة الحساب بالتوكن (للموافقة)
+  static Future<Map<String, dynamic>> myAccount() async {
+    try {
+      return await _appRpc('my_account', {});
+    } on ApiError {
+      return {'result': 'unavailable'};
+    }
+  }
+
+  /// تسجيل حساب جديد من غير كود (رقم + اسم + كلمة سر)
+  static Future<Map<String, dynamic>> registerAccount({
+    required String name,
+    required String phone,
+    required String password,
+    required String role,
+    String? photoUrl,
+    String? address,
+  }) async {
+    final r = await http
+        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/account_register'),
+            headers: _hj,
+            body: jsonEncode({
+              'p_phone': phone,
+              'p_name': name,
+              'p_password': password,
+              'p_role': role,
+              'p_photo': photoUrl,
+              'p_verify_token': null,
+            }))
+        .timeout(const Duration(seconds: 25));
+    if (r.statusCode >= 300) throw ApiError(_err(r));
+    final d = _asMap(r);
+    final t = d['token']?.toString();
+    if (t != null && t.isNotEmpty) await _saveAppToken(t, d['role']?.toString());
+    appName = d['name']?.toString();
+    return d;
+  }
+
   static Future<Map<String, dynamic>> loginWithPhone(String phone, String password) async {
     final r = await http
         .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/account_login'),
