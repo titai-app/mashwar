@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../data.dart';
 import '../main.dart';
@@ -255,6 +256,39 @@ class _HomeScreenState extends State<HomeScreen> {
                     ? 'متصل بالسيرفر: المحلات والأسعار جاية من قاعدة البيانات'
                     : 'نسخة معاينة: المحلات والأسعار محفوظة في التطبيق، والدفع عند الاستلام.',
                 style: const TextStyle(fontSize: 11.5, color: Color(0xFF3F6353), fontWeight: FontWeight.w600),
+              ),
+            ),
+            const SizedBox(height: 8),
+            GestureDetector(
+              onTap: () {
+                final num = supportWhatsapp.isEmpty ? 'لسه مش متحدد' : supportWhatsapp;
+                if (supportWhatsapp.isNotEmpty) {
+                  Clipboard.setData(ClipboardData(text: supportWhatsapp));
+                }
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(supportWhatsapp.isEmpty
+                      ? 'رقم خدمة العملاء على واتساب لسه مش متحدد'
+                      : 'رقم خدمة العملاء على واتساب: $num (اتنسخ)'),
+                ));
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFD9E8DE)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.support_agent, size: 17, color: brandDark),
+                    const SizedBox(width: 6),
+                    Text(
+                      supportWhatsapp.isEmpty ? 'خدمة العملاء على واتساب' : 'خدمة العملاء: $supportWhatsapp',
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: brandDark),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
