@@ -678,3 +678,190 @@ revoke execute on function set_availability(boolean) from public;
 grant execute on function set_availability(boolean) to authenticated;
 revoke execute on function approve_account(uuid, boolean) from public;
 grant execute on function approve_account(uuid, boolean) to authenticated;
+
+-- ============================================================
+-- الحساب الثابت: رقم + كلمة سر، الاسم الثلاثي، صورة الدليفري
+-- ============================================================
+create extension if not exists pgcrypto;
+
+create table if not exists accounts (
+  phone         text primary key,
+  full_name     text not null,
+  password_hash text not null,
+  role          text not null default 'customer',
+  photo_url     text,
+  fails         int not null default 0,
+  locked_until  timestamptz,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+alter table accounts enable row level security;
+-- مفيش سياسات على الجدول: الوصول كله عن طريق الدوال تحت (security definer) بس.
+
+alter table profiles add column if not exists phone text;
+alter table profiles add column if not exists full_name text;
+
+-- توحيد شكل الرقم المصري: 01xxxxxxxxx
+create or replace function norm_phone(p text) returns text
+language sql immutable as $$
+  with x as (select regexp_replace(coalesce(p, ''), '[\s\-()]', '', 'g') as v)
+  select case
+    when v like '+20%' then '0' || substr(v, 4)
+    when v like '20%' and length(v) = 12 then '0' || substr(v, 3)
+    else v
+  end from x;
+$$;
+
+-- الاسم الثلاثي: ٣ مقاطع على الأقل، حروف عربية أو إنجليزية بس، من غير أرقام أو رموز
+create or replace function valid_full_name(p_name text) returns boolean
+language sql immutable as $$
+  select coalesce(
+    length(btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'))) >= 5
+    and array_length(regexp_split_to_array(btrim(regexp_replace(p_name, '\s+', ' ', 'g')), ' '), 1) >= 3
+    and btrim(regexp_replace(p_name, '\s+', ' ', 'g')) ~ '^[ء-يa-zA-Z ]+$',
+    false);
+$$;
+
+-- إنشاء حساب جديد (بعد التحقق من الرقم بالكود مرة واحدة)
+create or replace function account_register(
+  p_phone text, p_name text, p_password text,
+  p_role text default 'customer', p_photo text default null
+) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_phone text; v_name text; v_role text;
+begin
+  v_phone := norm_phone(p_phone);
+  v_name  := btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
+  v_role  := case when p_role in ('customer', 'merchant', 'courier') then p_role else 'customer' end;
+
+  if v_phone is null or v_phone !~ '^01[0-9]{9}$' then
+    return jsonb_build_object('result', 'bad_phone');
+  end if;
+  if not valid_full_name(v_name) then
+    return jsonb_build_object('result', 'bad_name');
+  end if;
+  if coalesce(length(p_password), 0) < 6 then
+    return jsonb_build_object('result', 'bad_password');
+  end if;
+  if exists (select 1 from accounts a where a.phone = v_phone) then
+    return jsonb_build_object('result', 'exists');
+  end if;
+
+  insert into accounts (phone, full_name, password_hash, role, photo_url)
+  values (v_phone, v_name, crypt(p_password, gen_salt('bf', 10)), v_role, nullif(p_photo, ''));
+
+  update profiles p
+     set name = v_name,
+         phone = v_phone,
+         full_name = v_name,
+         photo_url = coalesce(nullif(p_photo, ''), p.photo_url)
+   where norm_phone(p.phone) = v_phone;
+
+  return jsonb_build_object('result', 'ok', 'name', v_name, 'role', v_role);
+end $$;
+
+-- الدخول بالرقم وكلمة السر — من غير كود
+create or replace function account_login(p_phone text, p_password text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_phone text; v accounts;
+begin
+  v_phone := norm_phone(p_phone);
+  select * into v from accounts a where a.phone = v_phone;
+  if not found then
+    return jsonb_build_object('result', 'not_found');
+  end if;
+  if v.locked_until is not null and v.locked_until > now() then
+    return jsonb_build_object('result', 'locked');
+  end if;
+  if v.password_hash = crypt(p_password, v.password_hash) then
+    update accounts set fails = 0, locked_until = null, updated_at = now() where phone = v_phone;
+    return jsonb_build_object('result', 'ok', 'name', v.full_name, 'role', v.role,
+                              'photo_url', v.photo_url);
+  end if;
+  update accounts
+     set fails = v.fails + 1,
+         locked_until = case when v.fails + 1 >= 5 then now() + interval '5 minutes' else locked_until end,
+         updated_at = now()
+   where phone = v_phone;
+  return jsonb_build_object('result', 'bad_password');
+end $$;
+
+-- استعادة/تغيير كلمة السر بعد التحقق من الرقم بالكود
+create or replace function account_set_password(p_phone text, p_password text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_phone text; v accounts;
+begin
+  v_phone := norm_phone(p_phone);
+  if coalesce(length(p_password), 0) < 6 then
+    return jsonb_build_object('result', 'bad_password');
+  end if;
+  select * into v from accounts a where a.phone = v_phone;
+  if not found then
+    return jsonb_build_object('result', 'not_found');
+  end if;
+  update accounts
+     set password_hash = crypt(p_password, gen_salt('bf', 10)),
+         fails = 0, locked_until = null, updated_at = now()
+   where phone = v_phone;
+  return jsonb_build_object('result', 'ok', 'name', v.full_name);
+end $$;
+
+-- هل الحساب مكمّل بياناته؟ (اسم ثلاثي + صورة للدليفري)
+create or replace function account_complete(p_phone text) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((
+    select valid_full_name(a.full_name)
+       and (a.role <> 'courier' or coalesce(a.photo_url, '') <> '')
+    from accounts a where a.phone = norm_phone(p_phone)
+  ), false);
+$$;
+
+-- الدليفري: لازم حساب مكمّل (اسم ثلاثي + صورة) ومرفوع على حسابه
+create or replace function courier_ready(p_id uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((
+    select valid_full_name(p.name) and coalesce(p.photo_url, '') <> ''
+    from profiles p where p.id = p_id
+  ), false);
+$$;
+
+-- نسخة accept_job المعدّلة: بترفض الدليفري الناقص وبتحفظ صورته على الطلب
+create or replace function accept_job(p_order uuid) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v orders; v_me profiles; v_fee int;
+begin
+  select * into v_me from profiles where id = auth.uid();
+  if v_me.id is null or v_me.role <> 'courier' then
+    return jsonb_build_object('result', 'not_courier');
+  end if;
+  if not coalesce(v_me.is_approved, false) then
+    return jsonb_build_object('result', 'not_approved');
+  end if;
+  if not courier_ready(v_me.id) then
+    return jsonb_build_object('result', 'incomplete');
+  end if;
+  select * into v from orders where id = p_order;
+  if v.id is null then return jsonb_build_object('result', 'not_found'); end if;
+  if v.courier_id is not null then return jsonb_build_object('result', 'taken'); end if;
+  if v.status <> 'preparing' then return jsonb_build_object('result', 'not_available'); end if;
+  v_fee := greatest(10, round(coalesce(v.total, 0) * 0.15));
+  update orders
+     set courier_id = auth.uid(),
+         courier_name = coalesce(v_me.name, 'دليفري'),
+         courier_photo = v_me.photo_url,
+         status = 'accepted',
+         courier_fee = v_fee
+   where id = p_order;
+  return jsonb_build_object('result', 'accepted', 'courier_fee', v_fee);
+end $$;
+
+revoke execute on function account_register(text, text, text, text, text) from public;
+grant execute on function account_register(text, text, text, text, text) to anon, authenticated;
+revoke execute on function account_login(text, text) from public;
+grant execute on function account_login(text, text) to anon, authenticated;
+revoke execute on function account_set_password(text, text) from public;
+grant execute on function account_set_password(text, text) to anon, authenticated;
+revoke execute on function account_complete(text) from public;
+grant execute on function account_complete(text) to anon, authenticated;
+revoke execute on function valid_full_name(text) from public;
+grant execute on function valid_full_name(text) to anon, authenticated;
