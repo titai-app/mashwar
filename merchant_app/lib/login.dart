@@ -50,7 +50,9 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(Icons.storefront_rounded, size: 64, color: brand),
+                Center(
+                  child: Image.asset('assets/logo.png', width: 88, height: 88),
+                ),
                 const SizedBox(height: 12),
                 const Text('مشوار سيدي سالم',
                     textAlign: TextAlign.center,
