@@ -80,6 +80,12 @@ jobs:
       - name: Dependencies
         run: flutter pub get
 
+      - name: Raise minSdk to 23 (Firebase Auth requirement)
+        run: |
+          set -e
+          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/' android/app/build.gradle
+          grep -n 'minSdkVersion' android/app/build.gradle
+
       - name: Configure release signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
