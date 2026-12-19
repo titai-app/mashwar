@@ -65,17 +65,8 @@ class _DashboardState extends State<Dashboard> {
       return;
     }
     orders = await Api.ordersForStores([storeId!]);
-    if (orders.isNotEmpty) {
-      final ids = orders.map((o) => o['id']).toList();
-      final rows = await Api.c.from('order_items').select().inFilter('order_id', ids);
-      final grouped = <String, List<Map<String, dynamic>>>{};
-      for (final r in rows.cast<Map<String, dynamic>>()) {
-        grouped.putIfAbsent(r['order_id'].toString(), () => []).add(r);
-      }
-      orderLines = grouped;
-    } else {
-      orderLines = {};
-    }
+    final ids = orders.map((o) => o['id'].toString()).toList();
+    orderLines = await Api.orderLines(ids);
   }
 
   Future<void> _loadItems() async {
@@ -117,7 +108,7 @@ class _DashboardState extends State<Dashboard> {
           IconButton(onPressed: _load, icon: const Icon(Icons.refresh), tooltip: 'تحديث'),
           IconButton(
             onPressed: () async {
-              await Api.c.auth.signOut();
+              await Api.logout();
               widget.onLogout();
             },
             icon: const Icon(Icons.logout),
