@@ -22,6 +22,7 @@ class _DashboardState extends State<Dashboard> {
   List<Map<String, dynamic>> items = [];
   String? storeId;
   List<Map<String, dynamic>> accounts = [];
+  List<Map<String, dynamic>> storesList = [];
   bool accountsPendingOnly = true;
   List<Map<String, dynamic>> report = [];
 
@@ -43,6 +44,7 @@ class _DashboardState extends State<Dashboard> {
       if (isOwner) {
         orders = await Api.ownerOrders();
         accounts = await Api.ownerAccounts(pendingOnly: accountsPendingOnly);
+        storesList = await Api.ownerStores();
         report = await Api.ownerDailyReport();
       } else {
         orders = await Api.merchantOrders();
@@ -112,7 +114,7 @@ class _DashboardState extends State<Dashboard> {
   @override
   Widget build(BuildContext context) {
     final tabs = isOwner
-        ? const ['الطلبات', 'الحسابات', 'التقرير']
+        ? const ['الطلبات', 'المحلات', 'الحسابات', 'التقرير']
         : const ['الطلبات', 'المنيو'];
     return Scaffold(
       appBar: AppBar(
@@ -174,8 +176,9 @@ class _DashboardState extends State<Dashboard> {
                               color: Color(0xFFB91C1C),
                               fontWeight: FontWeight.w700)),
                     ),
-                  if (isOwner && tab == 1) ..._accountsView(),
-                  if (isOwner && tab == 2) ..._reportView(),
+                  if (isOwner && tab == 1) ..._storesView(),
+                  if (isOwner && tab == 2) ..._accountsView(),
+                  if (isOwner && tab == 3) ..._reportView(),
                   if ((!isOwner && tab == 1)) ..._menuView(),
                   if (tab == 0) ..._ordersView(),
                 ],
@@ -416,6 +419,171 @@ class _DashboardState extends State<Dashboard> {
       );
       if (d['result'] != 'ok') {
         _snack(Api.resultText(d['result']));
+        return;
+      }
+      await _load();
+    } on ApiError catch (e) {
+      _snack(e.message);
+    }
+  }
+
+  // ---------------- المالك: المحلات ----------------
+  List<Widget> _storesView() {
+    return [
+      Row(
+        children: [
+          const Text('المحلات', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const Spacer(),
+          FilledButton.icon(
+            onPressed: _addStoreDialog,
+            icon: const Icon(Icons.add_business_outlined, size: 18),
+            label: const Text('محل جديد'),
+          ),
+        ],
+      ),
+      const SizedBox(height: 10),
+      for (final st in storesList)
+        Container(
+          margin: const EdgeInsets.only(bottom: 9),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: const Color(0xFFE5E7EB)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(st['name']?.toString() ?? '',
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                        Text('${_catAr(st['category']?.toString())}'
+                            '${(st['phone'] ?? '').toString().isEmpty ? '' : ' · ${st['phone']}'}',
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: st['is_open'] == true,
+                    onChanged: (v) async {
+                      try {
+                        final d = await Api.ownerSetStoreOpen(st['id'].toString(), v);
+                        if (d['result'] != 'ok') {
+                          _snack(Api.resultText(d['result']));
+                          return;
+                        }
+                        await _load();
+                      } on ApiError catch (e) {
+                        _snack(e.message);
+                      }
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline, size: 19, color: Color(0xFFB91C1C)),
+                    onPressed: () => _deleteStore(st),
+                  ),
+                ],
+              ),
+              if ((st['address'] ?? '').toString().isNotEmpty)
+                Text(st['address'].toString(),
+                    style: const TextStyle(fontSize: 11.5, color: Color(0xFF9CA3AF))),
+            ],
+          ),
+        ),
+    ];
+  }
+
+  String _catAr(String? c) => switch (c) {
+        'market' => 'بقالة وسوق',
+        'pharmacy' => 'صيدلية',
+        'shops' => 'محلات',
+        _ => 'مطاعم',
+      };
+
+  Future<void> _deleteStore(Map<String, dynamic> st) async {
+    try {
+      final d = await Api.ownerDeleteStore(st['id'].toString());
+      final r = d['result']?.toString();
+      if (r == 'has_orders') {
+        _snack('المحل عليه ${d['orders']} طلب، اقفله بدل ما تحذفه');
+        return;
+      }
+      if (r != 'ok') {
+        _snack(Api.resultText(r));
+        return;
+      }
+      await _load();
+    } on ApiError catch (e) {
+      _snack(e.message);
+    }
+  }
+
+  Future<void> _addStoreDialog() async {
+    final name = TextEditingController();
+    final phone = TextEditingController();
+    final address = TextEditingController();
+    final notes = TextEditingController();
+    String cat = 'restaurants';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('محل جديد'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم المحل')),
+                TextField(
+                    controller: phone,
+                    keyboardType: TextInputType.phone,
+                    textDirection: TextDirection.ltr,
+                    decoration: const InputDecoration(labelText: 'رقم المحل')),
+                TextField(controller: address, decoration: const InputDecoration(labelText: 'العنوان')),
+                TextField(controller: notes, decoration: const InputDecoration(labelText: 'ملاحظات')),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: cat,
+                  decoration: const InputDecoration(labelText: 'التصنيف'),
+                  items: const [
+                    DropdownMenuItem(value: 'restaurants', child: Text('مطاعم')),
+                    DropdownMenuItem(value: 'market', child: Text('بقالة وسوق')),
+                    DropdownMenuItem(value: 'pharmacy', child: Text('صيدلية')),
+                    DropdownMenuItem(value: 'shops', child: Text('محلات')),
+                  ],
+                  onChanged: (v) => setD(() => cat = v ?? 'restaurants'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إضافة')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final d = await Api.ownerAddStore(
+        name: name.text.trim(),
+        phone: phone.text.trim(),
+        address: address.text.trim(),
+        notes: notes.text.trim(),
+        category: cat,
+      );
+      final r = d['result']?.toString();
+      if (r != 'ok') {
+        _snack(switch (r) {
+          'exists' => 'فيه محل بنفس الاسم.',
+          'bad_name' => 'اكتب اسم المحل صح.',
+          _ => Api.resultText(r),
+        });
         return;
       }
       await _load();
