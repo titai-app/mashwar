@@ -64,7 +64,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
     final titles = ['أهلاً بيك في مشوار', 'اكتب كود التحقق', 'اسمك إيه؟'];
     final subs = [
       'سيدي سالم — طلبات من أي محل، وطرد بيوصلك.',
-      'بعتناه على ${_phone.text}',
+      'الرقم: ${_phone.text}',
       'عشان المحل والدليفري يعرفوا يكلموك صح.',
     ];
 
@@ -84,6 +84,20 @@ class _PhoneScreenState extends State<PhoneScreen> {
               Text(subs[_step],
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 13, color: muted, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF7FBF8),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFD9E8DE)),
+                ),
+                child: const Text(
+                  'نسخة تجريبية — الكود 1234، مفيش رسالة SMS ولا طلب حقيقي',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11.5, color: Color(0xFF3F6353), fontWeight: FontWeight.w700, height: 1.5),
+                ),
+              ),
               const SizedBox(height: 20),
               Container(
                 padding: const EdgeInsets.all(14),
@@ -104,9 +118,6 @@ class _PhoneScreenState extends State<PhoneScreen> {
                         textDirection: TextDirection.ltr,
                         decoration: const InputDecoration(hintText: '01xxxxxxxxx'),
                       ),
-                      const SizedBox(height: 6),
-                      const Text('هنبعتلك كود تحقق على الرقم ده.',
-                          style: TextStyle(fontSize: 11, color: muted, fontWeight: FontWeight.w600)),
                     ],
                     if (_step == 1) ...[
                       const Text('الكود', style: _label),
@@ -118,9 +129,6 @@ class _PhoneScreenState extends State<PhoneScreen> {
                         style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: 8),
                         decoration: const InputDecoration(hintText: '٤ أرقام'),
                       ),
-                      const SizedBox(height: 6),
-                      const Text('كود التجربة: ${AppState.demoCode}',
-                          style: TextStyle(fontSize: 11, color: brandDark, fontWeight: FontWeight.w700)),
                     ],
                     if (_step == 2) ...[
                       const Text('الاسم', style: _label),
@@ -150,12 +158,6 @@ class _PhoneScreenState extends State<PhoneScreen> {
                   }),
                   child: const Text('رجوع'),
                 ),
-              const SizedBox(height: 10),
-              const Text(
-                'نسخة معاينة: كود الدخول ثابت 1234 للتجربة. لما يبقى فيه سيرفر هيتبعت كود حقيقي على الموبايل.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11, color: Color(0xFF78857D), fontWeight: FontWeight.w600, height: 1.6),
-              ),
             ],
           ),
         ),
