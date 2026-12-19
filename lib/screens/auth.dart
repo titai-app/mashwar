@@ -106,6 +106,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
     final r = res?['result']?.toString();
     if (r == 'ok') {
       final name = (res?['name'] ?? '').toString();
+      AppState.instance.ownerMode = (res?['role'] ?? '') == 'owner';
       AppState.instance.signIn(name.isEmpty ? 'عميل' : name, p);
       return;
     }
@@ -325,6 +326,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
     setState(() => _busy = false);
     final r = res?['result']?.toString();
     if (r == 'ok') {
+      AppState.instance.ownerMode = false;
       AppState.instance.signIn(name, phone);
       return;
     }
