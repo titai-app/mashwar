@@ -335,15 +335,39 @@ class Api {
     }
   }
 
+  /// رفع صورة الدليفري على التخزين وربطها بالبروفايل.
+  static Future<String> uploadPhoto(List<int> bytes, String ext) async {
+    final path = 'courier/${Session.uid ?? 'new'}/${DateTime.now().millisecondsSinceEpoch}.$ext';
+    final r = await http
+        .post(
+          Uri.parse('${BackendConfig.url}/storage/v1/object/courier-photos/$path'),
+          headers: {
+            'apikey': BackendConfig.anonKey,
+            'Authorization': 'Bearer ${Session.token ?? BackendConfig.anonKey}',
+            'Content-Type': 'image/jpeg',
+            'x-upsert': 'true',
+          },
+          body: bytes,
+        )
+        .timeout(const Duration(seconds: 60));
+    if (r.statusCode >= 300) throw ApiError(_err(r));
+    return '${BackendConfig.url}/storage/v1/object/public/courier-photos/$path';
+  }
+
+  static Future<void> setMyPhoto(String url) =>
+      _write('PATCH', 'profiles?id=eq.${Session.uid}', {'photo_url': url});
+
   /// تسجيل نفس الحساب برقم الموبايل وكلمة السر (بيشتغل من غير كود بعد كده).
   static Future<void> registerPhoneAccount(
-      String name, String phone, String password, String role) async {
+      String name, String phone, String password, String role,
+      [String? photoUrl]) async {
     try {
       await _write('POST', 'rpc/account_register', {
         'p_phone': phone,
         'p_name': name,
         'p_password': password,
         'p_role': role,
+        'p_photo': (photoUrl == null || photoUrl.isEmpty) ? null : photoUrl,
       });
     } catch (_) {
       // لو الدالة لسه مش متطبقة على السيرفر، التسجيل بالإيميل بيكمّل عادي.
