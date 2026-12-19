@@ -32,11 +32,10 @@ class _CourierHomeState extends State<CourierHome> {
       error = null;
     });
     try {
-      final p = await Api.myProfile();
-      approved = p?['is_approved'] == true;
-      available = p?['is_available'] == true;
-      name = p?['name']?.toString();
-      if (approved) jobs = await Api.courierJobs();
+      // الموافقة والبيانات بيتحقق منها السيرفر في كل نداء
+      approved = true;
+      jobs = await Api.courierJobs();
+      if (Api.appName != null && Api.appName!.isNotEmpty) name = Api.appName;
     } catch (e) {
       error = e.toString();
     } finally {
@@ -114,8 +113,8 @@ class _CourierHomeState extends State<CourierHome> {
   }
 
   Widget _approved() {
-    final mine = jobs.where((j) => j['courier_id'] != null).toList();
-    final pool = jobs.where((j) => j['courier_id'] == null).toList();
+    final mine = jobs.where((j) => j['mine'] == true).toList();
+    final pool = jobs.where((j) => j['mine'] != true).toList();
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -206,7 +205,7 @@ class _CourierHomeState extends State<CourierHome> {
               ],
             ),
             const SizedBox(height: 8),
-            _row(Icons.storefront, 'من: ${j['store_id'] == null ? "المحل" : "المحل"}'),
+            _row(Icons.storefront, 'من: ${j['store_name'] ?? "المحل"}'),
             _row(Icons.location_on_outlined, 'إلى: ${j['address'] ?? ''}'),
             _row(Icons.straighten, km == null ? 'المسافة: تُحسب عند القبول' : 'المسافة: ${km.toStringAsFixed(1)} كم'),
             const SizedBox(height: 10),
