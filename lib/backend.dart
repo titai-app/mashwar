@@ -88,59 +88,118 @@ class Backend {
       RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
           .hasMatch(v);
 
-  /// بيكتب الطلب في القاعدة — طلب لكل محل في السلة.
-  /// بيرجع كود الطلب المحلي، أو null لو ماقدرش.
-  static Future<String?> pushOrder(Order order) async {
+  static Uri _rpc(String name) => Uri.parse('${BackendConfig.url}/rest/v1/rpc/$name');
+
+  static String? _msg(http.Response r) {
+    try {
+      final j = jsonDecode(utf8.decode(r.bodyBytes));
+      final m = j['message'] ?? j['msg'] ?? j['error_description'] ?? j['hint'];
+      if (m != null) return m.toString();
+    } catch (_) {}
+    return null;
+  }
+
+  /// إنشاء طلب: السيرفر هو اللي بيحسب الأسعار والإجمالي ويرجّع الطلب كامل.
+  static Future<Map<String, dynamic>?> createOrder({
+    required String name,
+    required String phone,
+    required String address,
+    required String storeId,
+    required List<Map<String, dynamic>> items,
+  }) async {
     if (!enabled) return null;
     try {
+      final res = await http
+          .post(
+            _rpc('create_order'),
+            headers: {..._headers, 'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'p_name': name,
+              'p_phone': phone,
+              'p_address': address,
+              'p_store': storeId,
+              'p_items': items,
+            }),
+          )
+          .timeout(const Duration(seconds: 25));
+      if (res.statusCode >= 300) {
+        AppState.instance.backendError = _msg(res) ?? 'HTTP ${res.statusCode}';
+        return null;
+      }
+      final data = jsonDecode(utf8.decode(res.bodyBytes));
+      if (data is Map<String, dynamic>) return data;
+      if (data is List && data.isNotEmpty && data.first is Map<String, dynamic>) {
+        return data.first as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      AppState.instance.backendError = e.toString();
+      return null;
+    }
+  }
+
+  /// متابعة الطلب بالرقم.
+  static Future<Map<String, dynamic>?> getOrder(String orderId, String phone) async {
+    if (!enabled) return null;
+    try {
+      final res = await http
+          .post(_rpc('get_order'),
+              headers: {..._headers, 'Content-Type': 'application/json'},
+              body: jsonEncode({'p_order': orderId, 'p_phone': phone}))
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode >= 300) return null;
+      final data = jsonDecode(utf8.decode(res.bodyBytes));
+      if (data is Map<String, dynamic>) return data;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// إلغاء الطلب بالرقم — بيرجع result: canceled / not_allowed / not_found.
+  static Future<String?> cancelOrder(String orderId, String phone) async {
+    if (!enabled) return null;
+    try {
+      final res = await http
+          .post(_rpc('cancel_order'),
+              headers: {..._headers, 'Content-Type': 'application/json'},
+              body: jsonEncode({'p_order': orderId, 'p_phone': phone}))
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode >= 300) return null;
+      final data = jsonDecode(utf8.decode(res.bodyBytes));
+      if (data is Map && data['result'] != null) return data['result'].toString();
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// بيحفظ كل محلات السلة كطلبات منفصلة، وبيرجع أول طلب اتعمل.
+  static Future<Map<String, dynamic>?> pushOrder(Order order) async {
+    if (!enabled) return null;
+    Map<String, dynamic>? first;
+    try {
       for (final st in order.stores) {
-        final orderId = _uuid();
-        final subtotal = st.items.fold<int>(0, (a, l) => a + l.price * l.qty);
-        final res = await http
-            .post(
-              _rest('orders'),
-              headers: {..._headers, 'Prefer': 'return=minimal'},
-              body: jsonEncode({
-                'id': orderId,
-                'store_id': _isUuid(st.id) ? st.id : null,
-                'status': 'received',
-                'payment_method': 'cash',
-                'address': order.address,
-                'phone': order.phone,
-                'notes': order.notes.isEmpty ? null : order.notes,
-                'subtotal': subtotal,
-                'delivery_fee': st.fee,
-                'total': subtotal + st.fee,
-              }),
-            )
-            .timeout(const Duration(seconds: 15));
-        if (res.statusCode >= 300) {
-          AppState.instance.backendError = 'HTTP ${res.statusCode}: ${res.body}';
-          return null;
-        }
-        final lines = st.items
-            .map((l) => {
-                  'order_id': orderId,
-                  'name': l.name,
-                  'price': l.price,
-                  'qty': l.qty,
-                })
-            .toList();
-        if (lines.isNotEmpty) {
-          final r2 = await http
-              .post(
-                _rest('order_items'),
-                headers: {..._headers, 'Prefer': 'return=minimal'},
-                body: jsonEncode(lines),
-              )
-              .timeout(const Duration(seconds: 15));
-          if (r2.statusCode >= 300) {
-            AppState.instance.backendError = 'HTTP ${r2.statusCode}: ${r2.body}';
-            return null;
+        if (!_isUuid(st.id)) continue;
+        final items = <Map<String, dynamic>>[];
+        for (final l in st.items) {
+          if (l.itemId != null && _isUuid(l.itemId!)) {
+            items.add({'item_id': l.itemId, 'qty': l.qty});
           }
         }
+        if (items.isEmpty) continue;
+        final created = await createOrder(
+          name: AppState.instance.userName ?? '',
+          phone: order.phone,
+          address: order.address,
+          storeId: st.id,
+          items: items,
+        );
+        if (created == null) return null;
+        first ??= created;
       }
-      return order.id;
+      if (first != null) AppState.instance.customRequests.clear();
+      return first;
     } catch (e) {
       AppState.instance.backendError = e.toString();
       return null;
