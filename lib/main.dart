@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'package:firebase_core/firebase_core.dart';
+
 import 'backend.dart';
+import 'firebase_options.dart';
 import 'data.dart';
 import 'screens/auth.dart';
 import 'screens/home.dart';
@@ -10,6 +13,11 @@ import 'state.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.android);
+  } catch (_) {
+    // لو فايربيز مش متاح، التطبيق يفضل شغال بالبديل (كود الإيميل/التجريبي)
+  }
   runApp(const MashwarApp());
 }
 
