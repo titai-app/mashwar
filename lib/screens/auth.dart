@@ -332,6 +332,10 @@ class _PhoneScreenState extends State<PhoneScreen> {
       _backToAuth('الرقم ده عليه حساب قبل كده. ادخل بكلمة السر.');
       return;
     }
+    if (r == 'device_used') {
+      _backToAuth('الجهاز ده عليه حساب قبل كده. ادخل بحسابك.');
+      return;
+    }
     setState(() => _error = r == 'bad_name'
         ? 'اكتب اسمك ثلاثي (٣ مقاطع على الأقل، حروف بس).'
         : 'مش قادرين نعمل الحساب دلوقتي. جرّب تاني بعد شوية.');
