@@ -88,3 +88,7 @@ begin
     group by 1
     order by 1 desc;
 end $$;
+
+-- 11) «طلب خارج الموجود» — نص حر مع الطلب، والمحل يحدد سعره لو عايز
+alter table orders add column if not exists custom_request text;
+alter table order_items add column if not exists is_custom boolean not null default false;
