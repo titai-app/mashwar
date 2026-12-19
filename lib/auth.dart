@@ -106,6 +106,9 @@ class Auth {
     String role = 'customer',
     String? photoUrl,
     String? verifyTicket,
+    int? age,
+    String? address,
+    String? wallet,
   }) async {
     if (!enabled) return {'result': 'offline'};
     try {
@@ -119,8 +122,33 @@ class Auth {
                 'p_role': role,
                 'p_photo': photoUrl,
                 'p_verify_token': verifyTicket,
+                'p_age': age,
+                'p_address': address,
+                'p_wallet': wallet,
               }))
           .timeout(const Duration(seconds: 25));
+      if (res.statusCode == 404 || res.statusCode == 400) {
+        // السيرفر لسه مش بياخد الحقول الزيادة — نسجّل بالأساسيات
+        final retry = await http
+            .post(_rpc('account_register'), headers: _headers,
+                body: jsonEncode({
+                  'p_name': name,
+                  'p_password': password,
+                  'p_phone': phone,
+                  'p_email': email,
+                  'p_role': role,
+                  'p_photo': photoUrl,
+                  'p_verify_token': verifyTicket,
+                }))
+            .timeout(const Duration(seconds: 25));
+        if (retry.statusCode >= 300) {
+          return {'result': 'error', 'status': retry.statusCode, 'body': _msg(retry)};
+        }
+        final j2 = jsonDecode(utf8.decode(retry.bodyBytes)) as Map<String, dynamic>;
+        final t2 = j2['token']?.toString();
+        if (t2 != null && t2.isNotEmpty) await saveToken(t2);
+        return j2;
+      }
       if (res.statusCode >= 300) {
         return {'result': 'error', 'status': res.statusCode, 'body': _msg(res)};
       }
