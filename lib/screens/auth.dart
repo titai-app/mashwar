@@ -71,6 +71,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
       _stage = 'auth';
       _signup = false;
       _reset = false;
+      _claim = false;
       _channel = 'sms';
       _busy = false;
       _error = message;
