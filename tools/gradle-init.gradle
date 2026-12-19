@@ -1,0 +1,26 @@
+// Gradle init script: بيخلي البناء يجيب مكتبات Maven Central من مرآة جوجل
+// عشان سيرفرات GitHub Actions بتاخد 429 Too Many Requests من repo.maven.apache.org.
+def mavenCentralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+settingsEvaluated { settings ->
+    settings.pluginManagement {
+        repositories {
+            maven { url mavenCentralMirror }
+            gradlePluginPortal()
+            google()
+        }
+    }
+}
+
+allprojects {
+    buildscript {
+        repositories {
+            maven { url mavenCentralMirror }
+            google()
+        }
+    }
+    repositories {
+        maven { url mavenCentralMirror }
+        google()
+    }
+}
