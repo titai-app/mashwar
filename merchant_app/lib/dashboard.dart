@@ -441,12 +441,18 @@ class _DashboardState extends State<Dashboard> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم الصنف')),
+                TextField(
+                    controller: name,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(labelText: 'اسم الصنف')),
                 TextField(
                     controller: price,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(labelText: 'السعر (جنيه)')),
-                TextField(controller: unit, decoration: const InputDecoration(labelText: 'الوحدة')),
+                TextField(
+                    controller: unit,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(labelText: 'الوحدة')),
                 TextField(controller: desc, decoration: const InputDecoration(labelText: 'وصف (اختياري)')),
                 SwitchListTile(
                   value: available,
@@ -593,7 +599,10 @@ class _DashboardState extends State<Dashboard> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم المحل')),
+                TextField(
+                    controller: name,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(labelText: 'اسم المحل')),
                 DropdownButtonFormField<String>(
                   value: category,
                   decoration: const InputDecoration(labelText: 'النوع'),
@@ -603,7 +612,11 @@ class _DashboardState extends State<Dashboard> {
                   onChanged: (v) => setSt(() => category = v ?? 'restaurants'),
                 ),
                 TextField(controller: phone, decoration: const InputDecoration(labelText: 'تليفون المحل')),
-                TextField(controller: address, decoration: const InputDecoration(labelText: 'العنوان')),
+                TextField(
+                    controller: address,
+                    keyboardType: TextInputType.streetAddress,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(labelText: 'العنوان')),
                 TextField(
                     controller: fee,
                     keyboardType: TextInputType.number,
