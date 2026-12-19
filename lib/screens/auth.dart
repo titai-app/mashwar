@@ -158,6 +158,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
       return;
     }
     setState(() {
+      _rawError = 'account_login → $r';
       _error = switch (r) {
         'bad_credentials' => 'الرقم أو كلمة السر غلط.',
         'locked' => 'جرّبنا كتير. استنى ٥ دقايق وجرّب تاني.',
@@ -373,7 +374,8 @@ class _PhoneScreenState extends State<PhoneScreen> {
     if (_claim && !BackendConfig.smsVerification) {
       setState(() {
         _busy = false;
-        _error = 'حساب المالك محتاج تعيين كلمة السر من الإدارة دلوقتي. كلّم صاحب التطبيق.';
+        _error = 'كلمة السر مش متظبطة، كلّم صاحب التطبيق.';
+        _rawError = 'owner claim يحتاج تذكرة تحقق، والـSMS مقفول';
       });
       return;
     }
@@ -403,11 +405,20 @@ class _PhoneScreenState extends State<PhoneScreen> {
           phone: phone, newPassword: _pass.text, verifyTicket: ticket);
       if (!mounted) return;
       setState(() => _busy = false);
-      if (res?['result']?.toString() == 'ok') {
+      final rr = res?['result']?.toString() ?? '';
+      if (rr == 'ok') {
         AppState.instance.signIn((res?['name'] ?? 'عميل').toString(), phone);
         return;
       }
-      setState(() => _error = 'مش قادرين نحفظ كلمة السر دلوقتي. جرّب تاني.');
+      if (!BackendConfig.smsVerification) {
+        _backToAuth('كلمة السر مش متظبطة، كلّم صاحب التطبيق.');
+        setState(() => _rawError = 'account_set_password → $rr');
+        return;
+      }
+      setState(() {
+        _error = 'مش قادرين نحفظ كلمة السر دلوقتي. جرّب تاني.';
+        _rawError = 'account_set_password → $rr';
+      });
       return;
     }
 
@@ -436,9 +447,15 @@ class _PhoneScreenState extends State<PhoneScreen> {
       _backToAuth('محتاجين نتأكد من الرقم تاني. جرّب من الأول.');
       return;
     }
-    setState(() => _error = r == 'bad_name'
-        ? 'اكتب اسمك ثلاثي (٣ مقاطع على الأقل، حروف بس).'
-        : 'مش قادرين نعمل الحساب دلوقتي. جرّب تاني بعد شوية.');
+    setState(() {
+      _error = switch (r) {
+        'bad_name' => 'الاسم لازم يكون ثلاثي (٣ مقاطع على الأقل، حروف بس).',
+        'bad_phone' => 'الرقم لازم 11 رقم يبدأ بـ 01',
+        'bad_password' => 'كلمة السر ٦ حروف أو أرقام على الأقل',
+        _ => 'مش قادرين نعمل الحساب دلوقتي. جرّب تاني بعد شوية.',
+      };
+      _rawError = 'account_register → $r';
+    });
   }
 
   Future<void> _next() async {
