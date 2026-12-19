@@ -832,7 +832,12 @@ class _DashboardState extends State<Dashboard> {
       ),
     );
     if (chosen == null) return;
-    final d = await Api.ownerSetRole(a['phone'].toString(), chosen);
+    final id = (a['profile_id'] ?? '').toString();
+    if (id.isEmpty) {
+      _snack('الحساب ده لسه من غير بروفايل، جرّب تحديث.');
+      return;
+    }
+    final d = await Api.ownerSetRole(id, chosen);
     final r = d['result']?.toString();
     if (r == 'ok') {
       await _load();
@@ -841,6 +846,7 @@ class _DashboardState extends State<Dashboard> {
     _snack(switch (r) {
       'bad_role' => 'النوع ده مش مسموح.',
       'not_found' => 'الحساب مش موجود.',
+      'ambiguous' => 'فيه أكتر من حساب بنفس البيانات.',
       'unavailable' => 'الدالة لسه مش متاحة على السيرفر.',
       _ => Api.resultText(r),
     });
