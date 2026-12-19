@@ -42,6 +42,7 @@ jobs:
           mkdir -p /tmp/mbuild
           cp -r merchant_app/lib /tmp/mbuild/lib
           cp merchant_app/pubspec.yaml /tmp/mbuild/pubspec.yaml
+          mkdir -p /tmp/mbuild/assets
           flutter create --platforms=android --project-name mashwar_merchant --org com.mashwar --no-pub /tmp/mscaffold
           cp -r /tmp/mscaffold/android /tmp/mbuild/android
           ls /tmp/mbuild
@@ -57,7 +58,8 @@ jobs:
         run: |
           set -e
           pip install --quiet pillow
-          python tools/make_icon.py /tmp/mbuild/android/app/src/main/res
+          python merchant_app/tools/make_merchant_icon.py /tmp/mbuild/android/app/src/main/res /tmp/mbuild/assets/logo.png
+          ls -la /tmp/mbuild/assets
           sed -i 's/android:label="mashwar_merchant"/android:label="مشوار - المحلات"/' /tmp/mbuild/android/app/src/main/AndroidManifest.xml
           grep -n 'android:label' /tmp/mbuild/android/app/src/main/AndroidManifest.xml
 
