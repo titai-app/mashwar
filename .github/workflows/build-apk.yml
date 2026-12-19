@@ -149,7 +149,7 @@ jobs:
       - name: Analyze sources
         run: |
           set +e
-          flutter analyze --no-pub lib/main.dart > /tmp/an.txt 2>&1
+          flutter analyze --no-pub > /tmp/an.txt 2>&1
           echo "---- analyze tail ----"
           grep -E "error •|Error:" /tmp/an.txt | head -20 || true
           tail -5 /tmp/an.txt
