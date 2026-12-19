@@ -11,6 +11,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (BackendConfig.enabled) {
     await Session.load();
+    await Api.loadAppToken();
   }
   runApp(const MerchantApp());
 }
@@ -103,6 +104,12 @@ class _RootState extends State<Root> {
           ),
         ),
       );
+    }
+    if (Api.appToken != null && Api.appRole == 'courier') {
+      return CourierHome(onLogout: () async {
+        await Api.clearAppToken();
+        if (mounted) setState(() {});
+      });
     }
     if (!Session.logged) return LoginScreen(onDone: () => setState(() {}));
     return FutureBuilder<String>(
