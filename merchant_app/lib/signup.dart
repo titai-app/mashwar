@@ -118,6 +118,11 @@ class _SignupScreenState extends State<SignupScreen> {
       setState(() => busy = false);
       final r = d['result']?.toString();
       if (r == 'ok') {
+        if (role == 'merchant') {
+          // المحل بيتعمل مقفول ومربوط برقمه، والمالك هو اللي يفتحه بعد الموافقة
+          await Api.merchantCreateStore(
+              name: storeName.text.trim(), address: address.text.trim());
+        }
         setState(() => registered = true);
         return;
       }
