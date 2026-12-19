@@ -374,49 +374,91 @@ class Api {
     }
   }
 
+  // ================= الدليفري والمالك: كل النداءات بالتوكن =================
+
+  static const _appKey = 'm_app_token';
+  static String? appToken;
+  static String? appRole;
+
+  static Future<void> loadAppToken() async {
+    final p = await SharedPreferences.getInstance();
+    appToken = p.getString(_appKey);
+    appRole = p.getString('m_app_role');
+  }
+
+  static Future<void> _saveAppToken(String t, [String? role]) async {
+    appToken = t;
+    if (role != null) appRole = role;
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_appKey, t);
+    if (role != null) await p.setString('m_app_role', role);
+  }
+
+  static Future<void> clearAppToken() async {
+    if (appToken != null && appToken!.isNotEmpty) {
+      try {
+        await http
+            .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/session_logout'),
+                headers: _hj, body: jsonEncode({'p_token': appToken}))
+            .timeout(const Duration(seconds: 10));
+      } catch (_) {}
+    }
+    appToken = null;
+    appRole = null;
+    final p = await SharedPreferences.getInstance();
+    await p.remove(_appKey);
+    await p.remove('m_app_role');
+  }
+
+  static Map<String, dynamic> _asMap(http.Response r) {
+    final d = jsonDecode(utf8.decode(r.bodyBytes));
+    return d is Map<String, dynamic> ? d : {};
+  }
+
+  /// دخول بالرقم وكلمة السر (دليفري أو مالك) — بيرجّع توكن جلسة.
+  static Future<Map<String, dynamic>> loginWithPhone(String phone, String password) async {
+    final r = await http
+        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/account_login'),
+            headers: _hj, body: jsonEncode({'p_phone': phone, 'p_password': password}))
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode >= 300) throw ApiError(_err(r));
+    final d = _asMap(r);
+    final t = d['token']?.toString();
+    if (t != null && t.isNotEmpty) await _saveAppToken(t, d['role']?.toString());
+    return d;
+  }
+
+  static Future<Map<String, dynamic>> _appRpc(String name, Map<String, dynamic> body) async {
+    final r = await http
+        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/$name'),
+            headers: _hj, body: jsonEncode({...body, 'p_token': appToken}))
+        .timeout(const Duration(seconds: 25));
+    if (r.statusCode >= 300) throw ApiError(_err(r));
+    return _asMap(r);
+  }
+
   static Future<void> setAvailability(bool ok) async {
-    final r = await http
-        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/set_availability'),
-            headers: _hj, body: jsonEncode({'p_ok': ok}))
-        .timeout(const Duration(seconds: 15));
-    if (r.statusCode >= 300) throw ApiError(_err(r));
+    final d = await _appRpc('set_availability', {'p_ok': ok});
+    if (d['result'] != 'ok') throw ApiError('مش قادرين نغيّر الإتاحة دلوقتي.');
   }
 
-  /// المشاوير المتاحة + المشاوير اللي معايا
+  /// المشاوير: اللي معايا + المتاحة
   static Future<List<Map<String, dynamic>>> courierJobs() async {
-    final pool = await _list(
-        'orders?select=*&courier_id=is.null&status=eq.preparing&order=created_at.asc&limit=30');
-    final mine = await _list(
-        'orders?select=*&courier_id=eq.${Session.uid}&status=in.(accepted,picked_up,on_the_way)&order=created_at.asc&limit=30');
-    return [...mine, ...pool];
+    final d = await _appRpc('courier_jobs', {});
+    if (d['result'] != 'ok') return [];
+    return (d['jobs'] as List? ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
   }
 
-  static Future<Map<String, dynamic>> acceptJob(String orderId) async {
-    final r = await http
-        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/accept_job'),
-            headers: _hj, body: jsonEncode({'p_order': orderId}))
-        .timeout(const Duration(seconds: 20));
-    if (r.statusCode >= 300) throw ApiError(_err(r));
-    final d = jsonDecode(utf8.decode(r.bodyBytes));
-    return d is Map<String, dynamic> ? d : {};
-  }
+  static Future<Map<String, dynamic>> acceptJob(String orderId) =>
+      _appRpc('accept_job', {'p_order': orderId});
 
-  static Future<Map<String, dynamic>> setJobStatus(String orderId, String status) async {
-    final r = await http
-        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/set_job_status'),
-            headers: _hj, body: jsonEncode({'p_order': orderId, 'p_status': status}))
-        .timeout(const Duration(seconds: 20));
-    if (r.statusCode >= 300) throw ApiError(_err(r));
-    final d = jsonDecode(utf8.decode(r.bodyBytes));
-    return d is Map<String, dynamic> ? d : {};
-  }
+  static Future<Map<String, dynamic>> setJobStatus(String orderId, String status) =>
+      _appRpc('set_job_status', {'p_order': orderId, 'p_status': status});
 
   static Future<void> releaseJob(String orderId) async {
-    final r = await http
-        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/release_job'),
-            headers: _hj, body: jsonEncode({'p_order': orderId}))
-        .timeout(const Duration(seconds: 20));
-    if (r.statusCode >= 300) throw ApiError(_err(r));
+    await _appRpc('release_job', {'p_order': orderId});
   }
 
   /// حسابات دليفري مستنية موافقة صاحب التطبيق
@@ -424,10 +466,7 @@ class Api {
       _list('profiles?select=id,name,phone,address,is_approved,role&role=eq.courier&is_approved=eq.false&limit=50');
 
   static Future<void> approveAccount(String id, bool ok) async {
-    final r = await http
-        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/approve_account'),
-            headers: _hj, body: jsonEncode({'p_id': id, 'p_ok': ok}))
-        .timeout(const Duration(seconds: 20));
-    if (r.statusCode >= 300) throw ApiError(_err(r));
+    final d = await _appRpc('approve_account', {'p_id': id, 'p_ok': ok});
+    if (d['result'] != 'ok') throw ApiError('مش قادرين نوافق على الحساب دلوقتي.');
   }
 }
