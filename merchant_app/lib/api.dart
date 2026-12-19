@@ -122,7 +122,8 @@ class Api {
     await Session.save(j['access_token'] as String, user?['id'] as String, user?['email'] as String?);
   }
 
-  static Future<void> signup(String email, String password, String name, String phone) async {
+  static Future<void> signup(String email, String password, String name, String phone,
+      {String role = 'merchant'}) async {
     final r = await http
         .post(_auth('signup'),
             headers: {'apikey': BackendConfig.anonKey, 'Content-Type': 'application/json'},
@@ -136,7 +137,7 @@ class Api {
       throw ApiError('اتعمل الحساب، بس محتاج تأكيد الإيميل الأول. سجّل دخول بعد التأكيد.');
     }
     await Session.save(token, user['id'] as String, user['email'] as String?);
-    await ensureProfile(name: name, phone: phone);
+    await ensureProfile(name: name, phone: phone, role: role);
   }
 
   static Future<void> logout() async {
@@ -146,13 +147,14 @@ class Api {
     await Session.clear();
   }
 
-  static Future<void> ensureProfile({String? name, String? phone}) async {
+  static Future<void> ensureProfile({String? name, String? phone, String role = 'merchant'}) async {
     if (Session.uid == null) return;
     try {
       await _write('POST', 'profiles', {
         'id': Session.uid,
         'phone': (phone == null || phone.isEmpty) ? null : phone,
         'name': (name == null || name.isEmpty) ? Session.email : name,
+        'role': role,
       });
     } catch (_) {}
   }
@@ -310,4 +312,83 @@ class Api {
   static Future<void> addCustomPrice(String orderId, String name, int price) =>
       _write('POST', 'order_items',
           {'order_id': orderId, 'name': name, 'price': price, 'qty': 1, 'is_custom': true});
+
+  // ============ الدليفري ============
+  static Future<Map<String, dynamic>?> myProfile() async {
+    if (Session.uid == null) return null;
+    try {
+      final rows = await _list(
+          'profiles?select=id,name,phone,role,is_approved,is_available,address&id=eq.${Session.uid}');
+      return rows.isEmpty ? null : rows.first;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> signupCourier(String email, String password, String name, String phone,
+      String address) async {
+    await signup(email, password, name, phone, role: 'courier');
+    if (Session.uid != null) {
+      try {
+        await _write('PATCH', 'profiles?id=eq.${Session.uid}', {'address': address});
+      } catch (_) {}
+    }
+  }
+
+  static Future<void> setAvailability(bool ok) async {
+    final r = await http
+        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/set_availability'),
+            headers: _hj, body: jsonEncode({'p_ok': ok}))
+        .timeout(const Duration(seconds: 15));
+    if (r.statusCode >= 300) throw ApiError(_err(r));
+  }
+
+  /// المشاوير المتاحة + المشاوير اللي معايا
+  static Future<List<Map<String, dynamic>>> courierJobs() async {
+    final pool = await _list(
+        'orders?select=*&courier_id=is.null&status=eq.preparing&order=created_at.asc&limit=30');
+    final mine = await _list(
+        'orders?select=*&courier_id=eq.${Session.uid}&status=in.(accepted,picked_up,on_the_way)&order=created_at.asc&limit=30');
+    return [...mine, ...pool];
+  }
+
+  static Future<Map<String, dynamic>> acceptJob(String orderId) async {
+    final r = await http
+        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/accept_job'),
+            headers: _hj, body: jsonEncode({'p_order': orderId}))
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode >= 300) throw ApiError(_err(r));
+    final d = jsonDecode(utf8.decode(r.bodyBytes));
+    return d is Map<String, dynamic> ? d : {};
+  }
+
+  static Future<Map<String, dynamic>> setJobStatus(String orderId, String status) async {
+    final r = await http
+        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/set_job_status'),
+            headers: _hj, body: jsonEncode({'p_order': orderId, 'p_status': status}))
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode >= 300) throw ApiError(_err(r));
+    final d = jsonDecode(utf8.decode(r.bodyBytes));
+    return d is Map<String, dynamic> ? d : {};
+  }
+
+  static Future<void> releaseJob(String orderId) async {
+    final r = await http
+        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/release_job'),
+            headers: _hj, body: jsonEncode({'p_order': orderId}))
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode >= 300) throw ApiError(_err(r));
+  }
+
+  /// حسابات دليفري مستنية موافقة صاحب التطبيق
+  static Future<List<Map<String, dynamic>>> pendingCouriers() =>
+      _list('profiles?select=id,name,phone,address,is_approved,role&role=eq.courier&is_approved=eq.false&limit=50');
+
+  static Future<void> approveAccount(String id, bool ok) async {
+    final r = await http
+        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/approve_account'),
+            headers: _hj, body: jsonEncode({'p_id': id, 'p_ok': ok}))
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode >= 300) throw ApiError(_err(r));
+  }
 }
