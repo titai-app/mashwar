@@ -42,6 +42,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
   String _channel = 'sms'; // sms | email
   bool _signup = false; // جوه مسار حساب جديد أو استعادة كلمة السر
   bool _reset = false; // استعادة كلمة سر لحساب موجود
+  bool _claim = false; // تعيين كلمة سر المالك أول مرة
   String? _verificationId;
   String? _ticket; // تذكرة تحقق الرقم (١٥ دقيقة)
   bool _busy = false;
@@ -120,7 +121,15 @@ class _PhoneScreenState extends State<PhoneScreen> {
     if (r == 'ok') {
       final name = (res?['name'] ?? '').toString();
       AppState.instance.ownerMode = (res?['role'] ?? '') == 'owner';
+      await Backend.ensureAnonymous();
+      await Backend.ensureProfile();
       AppState.instance.signIn(name.isEmpty ? 'عميل' : name, p);
+      return;
+    }
+    if (r == 'password_not_set') {
+      _claim = true;
+      _reset = true;
+      await _startVerify(reset: true);
       return;
     }
     setState(() {
@@ -322,6 +331,26 @@ class _PhoneScreenState extends State<PhoneScreen> {
       return;
     }
 
+    if (_claim) {
+      final res = await Backend.ownerClaimPassword(
+          phone: phone, newPassword: _pass.text, verifyTicket: ticket);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      final rr = res?['result']?.toString();
+      if (rr == 'ok') {
+        await Backend.saveToken((res?['token'] ?? '').toString());
+        AppState.instance.ownerMode = true;
+        await Backend.ensureAnonymous();
+        await Backend.ensureProfile();
+        AppState.instance.signIn((res?['name'] ?? 'عميل').toString(), phone);
+        return;
+      }
+      setState(() => _error = rr == 'already_set'
+          ? 'كلمة السر متعيّنة قبل كده. ادخل بيها.'
+          : 'مش قادرين نعيّن كلمة السر دلوقتي.');
+      return;
+    }
+
     if (_reset) {
       final res = await Backend.accountSetPassword(
           phone: phone, newPassword: _pass.text, verifyTicket: ticket);
@@ -347,6 +376,8 @@ class _PhoneScreenState extends State<PhoneScreen> {
     final r = res?['result']?.toString();
     if (r == 'ok') {
       AppState.instance.ownerMode = false;
+      await Backend.ensureAnonymous();
+      await Backend.ensureProfile();
       AppState.instance.signIn(name, phone);
       return;
     }
