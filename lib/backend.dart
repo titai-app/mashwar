@@ -298,6 +298,58 @@ class Backend {
     }
   }
 
+  /// بيقرأ المحلات وأصنافها من القاعدة. بيرجع false لو حصل خطأ.
+  static Future<bool> refreshStores() async {
+    if (!enabled) return false;
+    try {
+      final res = await http
+          .get(_rest('stores?select=*,items(*)&order=name'), headers: _headers)
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) {
+        AppState.instance.backendError = 'HTTP ${res.statusCode}';
+        return false;
+      }
+      final rows = jsonDecode(utf8.decode(res.bodyBytes)) as List;
+      final parsed = <Store>[];
+      for (final row in rows) {
+        final map = row as Map<String, dynamic>;
+        final items = <Item>[];
+        for (final it in (map['items'] as List? ?? [])) {
+          final m = it as Map<String, dynamic>;
+          if (m['is_available'] == false) continue;
+          items.add(Item(
+            m['id'].toString(),
+            m['name'] as String? ?? '',
+            m['description'] as String? ?? '',
+            (m['price'] as num?)?.toInt() ?? 0,
+            m['unit'] as String? ?? 'قطعة',
+          ));
+        }
+        parsed.add(Store(
+          id: map['id'].toString(),
+          name: map['name'] as String? ?? '',
+          cat: map['category'] as String? ?? 'restaurants',
+          open: map['is_open'] == true,
+          color: colorForCategory(map['category'] as String?),
+          rating: (map['rating'] as num?)?.toDouble() ?? 0,
+          reviews: 0,
+          dist: 0.5,
+          time: map['prep_time'] as String? ?? '30 دقيقة',
+          fee: (map['delivery_fee'] as num?)?.toInt() ?? 10,
+          min: (map['min_order'] as num?)?.toInt() ?? 0,
+          tag: null,
+          items: items,
+        ));
+      }
+      if (parsed.isEmpty) return false;
+      setStores(parsed);
+      return true;
+    } catch (e) {
+      AppState.instance.backendError = e.toString();
+      return false;
+    }
+  }
+
   static String _uuid() {
     final r = Random.secure();
     final b = List<int>.generate(16, (_) => r.nextInt(256));
