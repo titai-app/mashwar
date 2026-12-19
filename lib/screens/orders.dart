@@ -484,7 +484,7 @@ class _TrackScreenState extends State<TrackScreen> {
     if (r != null && mounted) {
       setState(() {
         remote = r;
-        o.remoteStatus = r['status']?.toString();
+        o!.remoteStatus = r['status']?.toString();
         if (r['total'] is num) o.remoteTotal = (r['total'] as num).toInt();
       });
       await AppState.instance.saveOrder();
