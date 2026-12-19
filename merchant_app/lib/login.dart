@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'api.dart';
 
@@ -18,6 +19,8 @@ class _LoginScreenState extends State<LoginScreen> {
   bool signup = false;
   String role = 'merchant';
   final address = TextEditingController();
+  XFile? photo;
+  bool uploading = false;
   bool busy = false;
   String? error;
 
@@ -30,6 +33,20 @@ bool isFullName(String raw) {
   if (!RegExp(r'^[\u0621-\u064Aa-zA-Z ]+$').hasMatch(t)) return false;
   return parts.every((p) => p.length >= 2);
 }
+
+  Future<void> _pickPhoto() async {
+    try {
+      final x = await ImagePicker().pickImage(
+          source: ImageSource.gallery, imageQuality: 70, maxWidth: 900);
+      if (x == null) return;
+      setState(() {
+        photo = x;
+        error = null;
+      });
+    } catch (_) {
+      setState(() => error = 'مش قادرين نفتح الصور. جرّب تاني.');
+    }
+  }
 
   Future<void> _submit() async {
     setState(() {
@@ -52,15 +69,31 @@ bool isFullName(String raw) {
           });
           return;
         }
+        if (role == 'courier' && photo == null) {
+          setState(() {
+            busy = false;
+            error = 'لازم ترفع صورتك الشخصية قبل التسجيل.';
+          });
+          return;
+        }
         if (role == 'courier') {
           await Api.signupCourier(
               email.text.trim(), pass.text, name.text.trim(), phone.text.trim(), address.text.trim());
         } else {
           await Api.signup(email.text.trim(), pass.text, name.text.trim(), phone.text.trim());
         }
+        var photoUrl = '';
+        if (role == 'courier' && photo != null) {
+          setState(() => uploading = true);
+          final bytes = await photo!.readAsBytes();
+          final ext = photo!.name.contains('.') ? photo!.name.split('.').last.toLowerCase() : 'jpg';
+          photoUrl = await Api.uploadPhoto(bytes, ext);
+          await Api.setMyPhoto(photoUrl);
+          if (mounted) setState(() => uploading = false);
+        }
         // نفس الحساب بيشتغل كمان بالرقم + كلمة السر
         await Api.registerPhoneAccount(
-            name.text.trim(), phone.text.trim(), pass.text, role == 'courier' ? 'courier' : 'merchant');
+            name.text.trim(), phone.text.trim(), pass.text, role == 'courier' ? 'courier' : 'merchant', photoUrl);
       } else {
         await Api.login(email.text.trim(), pass.text);
       }
@@ -159,6 +192,19 @@ bool isFullName(String raw) {
                       decoration: const InputDecoration(
                           labelText: 'عنوانك (المنطقة)', border: OutlineInputBorder()),
                     ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: uploading ? null : _pickPhoto,
+                      icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                      label: Text(photo == null ? 'ارفع صورتك الشخصية (مطلوبة)' : 'غيّر الصورة'),
+                    ),
+                    if (photo != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text('الصورة: ${photo!.name}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF5B6B63))),
+                      ),
                   ],
                   const SizedBox(height: 12),
                 ],
