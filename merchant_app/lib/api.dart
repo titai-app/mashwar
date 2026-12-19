@@ -211,6 +211,9 @@ class Api {
     return _list('orders?select=*&store_id=in.(${storeIds.join(',')})&order=created_at.desc&limit=100');
   }
 
+  static Future<List<Map<String, dynamic>>> courierOrders() =>
+      _list('orders?select=*&status=in.(preparing,on_the_way)&order=created_at.asc&limit=50');
+
   static Future<List<Map<String, dynamic>>> allOrders() =>
       _list('orders?select=*&order=created_at.desc&limit=200');
 
@@ -255,4 +258,44 @@ class Api {
   }
 
   static Future<void> deleteItem(String id) => _write('DELETE', 'items?id=eq.$id');
+
+  // ============ الحساب الموقوف / اسم العميل / الدليفري ============
+  static Future<bool> iAmBlocked() async {
+    if (Session.uid == null) return false;
+    try {
+      final rows = await _list('profiles?select=is_blocked&id=eq.${Session.uid}');
+      return rows.isNotEmpty && rows.first['is_blocked'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<String?> customerName(String orderId) async {
+    try {
+      final r = await http
+          .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/order_customer_name'),
+              headers: _hj, body: jsonEncode({'p_order': orderId}))
+          .timeout(const Duration(seconds: 15));
+      if (r.statusCode >= 300) return null;
+      final v = jsonDecode(utf8.decode(r.bodyBytes));
+      final name = v?.toString().trim();
+      return (name == null || name.isEmpty) ? null : name;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> takeOrder(String orderId, {String? courierName}) =>
+      _write('PATCH', 'orders?id=eq.$orderId', {
+        'courier_id': Session.uid,
+        'status': 'on_the_way',
+        if (courierName != null) 'courier_name': courierName,
+      });
+
+  static Future<void> releaseOrder(String orderId) =>
+      _write('PATCH', 'orders?id=eq.$orderId', {'courier_id': null});
+
+  static Future<void> addCustomPrice(String orderId, String name, int price) =>
+      _write('POST', 'order_items',
+          {'order_id': orderId, 'name': name, 'price': price, 'qty': 1, 'is_custom': true});
 }
