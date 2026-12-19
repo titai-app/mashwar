@@ -23,6 +23,71 @@ class Backend {
 
   static Future<void> init() async {}
 
+  // ================= الحساب الثابت: رقم + كلمة سر =================
+
+  /// إنشاء حساب جديد (بعد التحقق من الرقم مرة واحدة).
+  static Future<Map<String, dynamic>?> accountRegister({
+    required String phone,
+    required String name,
+    required String password,
+    String role = 'customer',
+    String? photoUrl,
+  }) async {
+    if (!enabled) return {'result': 'offline'};
+    try {
+      final res = await http
+          .post(_rpc('account_register'), headers: _headers,
+              body: jsonEncode({
+                'p_phone': phone,
+                'p_name': name,
+                'p_password': password,
+                'p_role': role,
+                'p_photo': photoUrl,
+              }))
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode >= 300) return {'result': 'error', 'message': _msg(res)};
+      return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    } catch (e) {
+      return {'result': 'error', 'message': e.toString()};
+    }
+  }
+
+  /// دخول بالرقم وكلمة السر — من غير كود.
+  static Future<Map<String, dynamic>?> accountLogin({
+    required String phone,
+    required String password,
+  }) async {
+    if (!enabled) return {'result': 'offline'};
+    try {
+      final res = await http
+          .post(_rpc('account_login'), headers: _headers,
+              body: jsonEncode({'p_phone': phone, 'p_password': password}))
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode >= 300) return {'result': 'error', 'message': _msg(res)};
+      return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    } catch (e) {
+      return {'result': 'error', 'message': e.toString()};
+    }
+  }
+
+  /// تغيير/تعيين كلمة السر بعد التحقق من الرقم بالكود.
+  static Future<Map<String, dynamic>?> accountSetPassword({
+    required String phone,
+    required String password,
+  }) async {
+    if (!enabled) return {'result': 'offline'};
+    try {
+      final res = await http
+          .post(_rpc('account_set_password'), headers: _headers,
+              body: jsonEncode({'p_phone': phone, 'p_password': password}))
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode >= 300) return {'result': 'error', 'message': _msg(res)};
+      return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    } catch (e) {
+      return {'result': 'error', 'message': e.toString()};
+    }
+  }
+
   /// بيقرأ المحلات وأصنافها من القاعدة. بيرجع false لو حصل خطأ.
   static Future<bool> refreshStores() async {
     if (!enabled) return false;
