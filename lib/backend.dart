@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config.dart';
@@ -24,7 +25,17 @@ class Backend {
 
   static Future<void> init() async {}
 
-  // ================= الحساب الثابت: رقم + كلمة سر =================
+  // ================= الحساب الثابت: رقم + كلمة سر + توكن جلسة =================
+
+  static const _tokenKey = 'session_token';
+  static const _secure = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
+
+  /// التوكن بيتخزن في التخزين الآمن، ويتمسح عند الخروج.
+  static Future<void> saveToken(String t) => _secure.write(key: _tokenKey, value: t);
+  static Future<String?> sessionToken() => _secure.read(key: _tokenKey);
+  static Future<void> clearToken() => _secure.delete(key: _tokenKey);
 
   /// رقم ثابت للجهاز — جهاز واحد وحساب واحد.
   static Future<String> deviceId() async {
@@ -37,11 +48,32 @@ class Backend {
     return id;
   }
 
-  /// إنشاء حساب جديد (بعد التحقق من الرقم مرة واحدة).
+  /// تذكرة تحقق الرقم (١٥ دقيقة) — بتيجي من دالة Edge بعد ما Firebase يأكد التوكن.
+  static Future<String?> verifyPhone(String idToken) async {
+    if (!enabled) return null;
+    try {
+      final res = await http
+          .post(
+            Uri.parse(BackendConfig.verifyPhoneUrl),
+            headers: {'apikey': BackendConfig.anonKey, 'Content-Type': 'application/json'},
+            body: jsonEncode({'id_token': idToken}),
+          )
+          .timeout(const Duration(seconds: 25));
+      if (res.statusCode >= 300) return null;
+      final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      if (j['result'] == 'ok') return j['ticket']?.toString();
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// إنشاء حساب جديد — لازم تذكرة تحقق من الرقم.
   static Future<Map<String, dynamic>?> accountRegister({
     required String phone,
     required String name,
     required String password,
+    required String verifyTicket,
     String role = 'customer',
     String? photoUrl,
   }) async {
@@ -55,17 +87,20 @@ class Backend {
                 'p_password': password,
                 'p_role': role,
                 'p_photo': photoUrl,
-                'p_device': await deviceId(),
+                'p_verify_token': verifyTicket,
               }))
-          .timeout(const Duration(seconds: 20));
-      if (res.statusCode >= 300) return {'result': 'error', 'message': _msg(res)};
-      return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+          .timeout(const Duration(seconds: 25));
+      if (res.statusCode >= 300) return {'result': 'error'};
+      final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final t = j['token']?.toString();
+      if (t != null && t.isNotEmpty) await saveToken(t);
+      return j;
     } catch (e) {
-      return {'result': 'error', 'message': e.toString()};
+      return {'result': 'error'};
     }
   }
 
-  /// دخول بالرقم وكلمة السر — من غير كود.
+  /// دخول بالرقم وكلمة السر — بيرجّع توكن جلسة، من غير كود.
   static Future<Map<String, dynamic>?> accountLogin({
     required String phone,
     required String password,
@@ -75,24 +110,34 @@ class Backend {
       final res = await http
           .post(_rpc('account_login'), headers: _headers,
               body: jsonEncode({'p_phone': phone, 'p_password': password}))
-          .timeout(const Duration(seconds: 20));
-      if (res.statusCode >= 300) return {'result': 'error', 'message': _msg(res)};
-      return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+          .timeout(const Duration(seconds: 25));
+      if (res.statusCode >= 300) return {'result': 'error'};
+      final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final t = j['token']?.toString();
+      if (t != null && t.isNotEmpty) await saveToken(t);
+      return j;
     } catch (e) {
-      return {'result': 'error', 'message': e.toString()};
+      return {'result': 'error'};
     }
   }
 
-  /// لوحة المالك: كل الطلبات (بعد التأكد بالرقم وكلمة السر).
-  static Future<Map<String, dynamic>?> ownerOrders({
+  /// استعادة/تغيير كلمة السر: بالكلمة القديمة أو بتذكرة تحقق من الرقم.
+  static Future<Map<String, dynamic>?> accountSetPassword({
     required String phone,
-    required String password,
+    required String newPassword,
+    String? oldPassword,
+    String? verifyTicket,
   }) async {
     if (!enabled) return {'result': 'offline'};
     try {
       final res = await http
-          .post(_rpc('owner_orders'), headers: _headers,
-              body: jsonEncode({'p_phone': phone, 'p_password': password}))
+          .post(_rpc('account_set_password'), headers: _headers,
+              body: jsonEncode({
+                'p_phone': phone,
+                'p_new_password': newPassword,
+                'p_old_password': oldPassword,
+                'p_verify_token': verifyTicket,
+              }))
           .timeout(const Duration(seconds: 25));
       if (res.statusCode >= 300) return {'result': 'error'};
       return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
@@ -101,73 +146,32 @@ class Backend {
     }
   }
 
-  /// تغيير/تعيين كلمة السر بعد التحقق من الرقم بالكود.
-  static Future<Map<String, dynamic>?> accountSetPassword({
-    required String phone,
-    required String password,
-  }) async {
+  /// خروج: نلغي التوكن على السيرفر ونمسحه من الجهاز.
+  static Future<void> logout() async {
+    final t = await sessionToken();
+    if (t != null && t.isNotEmpty && enabled) {
+      try {
+        await http
+            .post(_rpc('session_logout'), headers: _headers,
+                body: jsonEncode({'p_token': t}))
+            .timeout(const Duration(seconds: 12));
+      } catch (_) {}
+    }
+    await clearToken();
+  }
+
+  /// لوحة المالك: كل الطلبات بالتوكن.
+  static Future<Map<String, dynamic>?> ownerOrders(String token) async {
     if (!enabled) return {'result': 'offline'};
     try {
       final res = await http
-          .post(_rpc('account_set_password'), headers: _headers,
-              body: jsonEncode({'p_phone': phone, 'p_password': password}))
-          .timeout(const Duration(seconds: 20));
-      if (res.statusCode >= 300) return {'result': 'error', 'message': _msg(res)};
+          .post(_rpc('owner_orders'), headers: _headers,
+              body: jsonEncode({'p_token': token}))
+          .timeout(const Duration(seconds: 25));
+      if (res.statusCode >= 300) return {'result': 'error'};
       return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     } catch (e) {
-      return {'result': 'error', 'message': e.toString()};
-    }
-  }
-
-  /// بيقرأ المحلات وأصنافها من القاعدة. بيرجع false لو حصل خطأ.
-  static Future<bool> refreshStores() async {
-    if (!enabled) return false;
-    try {
-      final res = await http
-          .get(_rest('stores?select=*,items(*)&order=name'), headers: _headers)
-          .timeout(const Duration(seconds: 15));
-      if (res.statusCode != 200) {
-        AppState.instance.backendError = 'HTTP ${res.statusCode}';
-        return false;
-      }
-      final rows = jsonDecode(utf8.decode(res.bodyBytes)) as List;
-      final parsed = <Store>[];
-      for (final row in rows) {
-        final map = row as Map<String, dynamic>;
-        final items = <Item>[];
-        for (final it in (map['items'] as List? ?? [])) {
-          final m = it as Map<String, dynamic>;
-          if (m['is_available'] == false) continue;
-          items.add(Item(
-            m['id'].toString(),
-            m['name'] as String? ?? '',
-            m['description'] as String? ?? '',
-            (m['price'] as num?)?.toInt() ?? 0,
-            m['unit'] as String? ?? 'قطعة',
-          ));
-        }
-        parsed.add(Store(
-          id: map['id'].toString(),
-          name: map['name'] as String? ?? '',
-          cat: map['category'] as String? ?? 'restaurants',
-          open: map['is_open'] == true,
-          color: colorForCategory(map['category'] as String?),
-          rating: (map['rating'] as num?)?.toDouble() ?? 0,
-          reviews: 0,
-          dist: 0.5,
-          time: map['prep_time'] as String? ?? '30 دقيقة',
-          fee: (map['delivery_fee'] as num?)?.toInt() ?? 10,
-          min: (map['min_order'] as num?)?.toInt() ?? 0,
-          tag: null,
-          items: items,
-        ));
-      }
-      if (parsed.isEmpty) return false;
-      setStores(parsed);
-      return true;
-    } catch (e) {
-      AppState.instance.backendError = e.toString();
-      return false;
+      return {'result': 'error'};
     }
   }
 
