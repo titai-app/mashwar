@@ -11,6 +11,10 @@ class PhoneScreen extends StatefulWidget {
   State<PhoneScreen> createState() => _PhoneScreenState();
 }
 
+/// أرقام النسخة التجريبية: تدخل بكود 1234 من غير رسالة حقيقية.
+/// أي رقم تاني لازم كود SMS حقيقي (لسه مش مفعّل لحد ما فايربيز يتربط).
+const demoPhones = <String>['01012345678', '01023278289'];
+
 class _PhoneScreenState extends State<PhoneScreen> {
   final _phone = TextEditingController();
   final _code = TextEditingController();
@@ -39,6 +43,10 @@ class _PhoneScreenState extends State<PhoneScreen> {
       final p = _normalize(_phone.text);
       if (!RegExp(r'^01[0-9]{9}$').hasMatch(p)) {
         setState(() => _error = 'اكتب رقم موبايل مصري صح (11 رقم يبدأ ب 01)');
+        return;
+      }
+      if (!demoPhones.contains(p)) {
+        setState(() => _error = 'الرسايل الحقيقية لسه مش مفعّلة. جرّب رقم تجريبي دلوقتي، ولما نفعّل الرسايل هتقدر تدخل برقمك.');
         return;
       }
       _phone.text = p;
