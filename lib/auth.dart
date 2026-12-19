@@ -39,13 +39,6 @@ class Auth {
     return null;
   }
 
-  // ================= الحساب الثابت: رقم + كلمة سر + توكن جلسة =================
-
-  static const _tokenKey = 'session_token';
-  static const _secure = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
-
   /// التوكن بيتخزن في التخزين الآمن، ويتمسح عند الخروج.
   static Future<void> saveToken(String t) async {
     appToken = t;
@@ -64,17 +57,6 @@ class Auth {
   static Future<void> clearToken() async {
     appToken = null;
     await _secure.delete(key: _tokenKey);
-  }
-
-  /// رقم ثابت للجهاز — جهاز واحد وحساب واحد.
-  static Future<String> deviceId() async {
-    final p = await SharedPreferences.getInstance();
-    var id = p.getString('device_id');
-    if (id == null || id.isEmpty) {
-      id = _uuid();
-      await p.setString('device_id', id);
-    }
-    return id;
   }
 
   /// تذكرة تحقق الرقم (١٥ دقيقة) — بتيجي من دالة Edge بعد ما Firebase يأكد التوكن.
