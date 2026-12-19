@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'backend.dart';
 import 'data.dart';
 
 class CartLine {
@@ -85,7 +86,7 @@ class Order {
         'stores': stores.map((e) => e.toJson()).toList(),
         'subtotal': subtotal, 'fees': fees, 'total': total,
         'address': address, 'phone': phone, 'notes': notes,
-        'from': parcelFrom, 'to': parcelTo, 'size': parcelSize,
+        'from': parcelFrom, 'to': parcelTo, 'size': parcelSize, 'remote': remoteCode,
       };
 
   factory Order.fromJson(Map<String, dynamic> j) => Order(
@@ -104,6 +105,7 @@ class Order {
         parcelFrom: j['from'] as String?,
         parcelTo: j['to'] as String?,
         parcelSize: j['size'] as String?,
+        remoteCode: j['remote'] as String?,
       );
 }
 
@@ -116,6 +118,8 @@ class AppState extends ChangeNotifier {
   String? userPhone;
   bool signedIn = false;
   Order? order;
+  bool backendOnline = false;
+  String? backendError;
   String address = '';
   String phone = '';
   bool ready = false;
@@ -142,6 +146,10 @@ class AppState extends ChangeNotifier {
     }
     ready = true;
     notifyListeners();
+    if (Backend.enabled) {
+      backendOnline = await Backend.refreshStores();
+      notifyListeners();
+    }
   }
 
   Future<void> _save() async {
@@ -258,6 +266,17 @@ class AppState extends ChangeNotifier {
     cart.clear();
     await _save();
     notifyListeners();
+    if (Backend.enabled) {
+      final code = await Backend.pushOrder(order!);
+      if (code != null) {
+        order!.remoteCode = code;
+        backendOnline = true;
+      } else {
+        backendOnline = false;
+      }
+      await _save();
+      notifyListeners();
+    }
   }
 
   Future<void> placeParcel(String from, String to, String phoneNumber, String size, int price, String notes) async {
