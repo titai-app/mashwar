@@ -36,10 +36,11 @@ class _MashwarAppState extends State<MashwarApp> {
       await Backend.init();
       await AppState.instance.load();
       await Backend.ensureAnonymous();
-      if (await Backend.sessionToken() != null) {
+      final t = await Backend.sessionToken();
+      if (t != null && t.isNotEmpty) {
         await Backend.ensureProfile();
       }
-    }());
+    });
   }
 
   @override
