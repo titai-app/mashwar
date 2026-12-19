@@ -494,7 +494,10 @@ class _TrackScreenState extends State<TrackScreen> {
   int _stepOf(String? st) {
     switch (st) {
       case 'preparing':
+      case 'accepted':
         return 1;
+      case 'picked_up':
+        return 2;
       case 'on_the_way':
         return 2;
       case 'delivered':
