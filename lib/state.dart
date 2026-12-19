@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'auth.dart';
 import 'backend.dart';
 import 'data.dart';
 
@@ -135,6 +136,7 @@ class AppState extends ChangeNotifier {
   String phone = '';
   bool ready = false;
   bool ownerMode = false;
+  String role = 'customer'; // customer | merchant | courier | owner
 
   static const demoCode = '1234';
 
@@ -144,6 +146,7 @@ class AppState extends ChangeNotifier {
     userPhone = sp.getString('user_phone');
     signedIn = sp.getBool('session') ?? false;
     ownerMode = sp.getBool('owner_mode') ?? false;
+    role = sp.getString('role') ?? 'customer';
     address = sp.getString('address') ?? '';
     phone = sp.getString('phone') ?? '';
     final cartRaw = sp.getString('cart');
@@ -180,11 +183,13 @@ class AppState extends ChangeNotifier {
     await sp.setString('phone', phone);
     await sp.setBool('session', signedIn);
     await sp.setBool('owner_mode', ownerMode);
+    await sp.setString('role', role);
     if (userName != null) await sp.setString('user_name', userName!);
     if (userPhone != null) await sp.setString('user_phone', userPhone!);
   }
 
-  Future<void> signIn(String name, String phoneNumber) async {
+  Future<void> signIn(String name, String phoneNumber, {String? newRole}) async {
+    if (newRole != null) role = newRole;
     userName = name;
     userPhone = phoneNumber;
     phone = phoneNumber;
@@ -194,8 +199,9 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
-    await Backend.logout();
+    await Auth.logout();
     ownerMode = false;
+    role = 'customer';
     signedIn = false;
     await _save();
     notifyListeners();
