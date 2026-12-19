@@ -63,6 +63,8 @@ class _LoginScreenState extends State<LoginScreen> {
                 if (signup) ...[
                   TextField(
                     controller: name,
+                    keyboardType: TextInputType.name,
+                    textCapitalization: TextCapitalization.words,
                     decoration: const InputDecoration(labelText: 'اسم المسؤول', border: OutlineInputBorder()),
                   ),
                   const SizedBox(height: 12),
