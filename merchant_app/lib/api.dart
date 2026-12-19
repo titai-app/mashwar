@@ -559,6 +559,31 @@ class Api {
     ];
   }
 
+  /// المحلات (قراءة عامة) — للمالك في لوحة الإدارة
+  static Future<List<Map<String, dynamic>>> ownerStores() =>
+      _list('stores?select=id,name,category,phone,address,notes,is_open&order=name&limit=200');
+
+  static Future<Map<String, dynamic>> ownerAddStore({
+    required String name,
+    String? phone,
+    String? address,
+    String? notes,
+    String category = 'restaurants',
+  }) =>
+      _appRpc('owner_add_store', {
+        'p_name': name,
+        'p_phone': phone,
+        'p_address': address,
+        'p_notes': notes,
+        'p_category': category,
+      });
+
+  static Future<Map<String, dynamic>> ownerSetStoreOpen(String storeId, bool open) =>
+      _appRpc('owner_set_store_open', {'p_store': storeId, 'p_open': open});
+
+  static Future<Map<String, dynamic>> ownerDeleteStore(String storeId) =>
+      _appRpc('owner_delete_store', {'p_store': storeId});
+
   static String resultText(dynamic r) => _resultText(r);
 
   static String _resultText(dynamic r) => switch (r?.toString()) {
