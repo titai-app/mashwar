@@ -250,8 +250,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: const Color(0xFFD9E8DE)),
               ),
-              child: const Text('نسخة معاينة: المحلات والأسعار للعرض، والدفع عند الاستلام.',
-                  style: TextStyle(fontSize: 11.5, color: Color(0xFF3F6353), fontWeight: FontWeight.w600)),
+              child: Text(
+                state.backendOnline
+                    ? 'متصل بالسيرفر: المحلات والأسعار جاية من قاعدة البيانات'
+                    : 'نسخة معاينة: المحلات والأسعار محفوظة في التطبيق، والدفع عند الاستلام.',
+                style: const TextStyle(fontSize: 11.5, color: Color(0xFF3F6353), fontWeight: FontWeight.w600),
+              ),
             ),
           ],
         ),
