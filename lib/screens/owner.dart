@@ -33,10 +33,15 @@ class _OwnerOrdersScreenState extends State<OwnerOrdersScreen> {
       _busy = true;
       _error = null;
     });
-    final res = await Backend.ownerOrders(
-      phone: AppState.instance.userPhone ?? AppState.instance.phone,
-      password: _pass.text,
-    );
+    final token = await Backend.sessionToken();
+    if (token == null || token.isEmpty) {
+      setState(() {
+        _busy = false;
+        _error = 'محتاج تدخل بحسابك تاني.';
+      });
+      return;
+    }
+    final res = await Backend.ownerOrders(token);
     if (!mounted) return;
     setState(() => _busy = false);
     final r = res?['result']?.toString();
