@@ -61,7 +61,7 @@ class Auth {
 
   /// تذكرة تحقق الرقم (١٥ دقيقة) — بتيجي من دالة Edge بعد ما Firebase يأكد التوكن.
   static Future<String?> verifyPhone(String idToken) async {
-    if (!enabled) return null;
+    if (!BackendConfig.enabled) return null;
     try {
       final res = await http
           .post(
@@ -90,7 +90,7 @@ class Auth {
     String? address,
     String? photoUrl,
   }) async {
-    if (!enabled) return {'result': 'offline'};
+    if (!BackendConfig.enabled) return {'result': 'offline'};
     try {
       final res = await http
           .post(_rpc('account_register'), headers: _headers,
@@ -122,7 +122,7 @@ class Auth {
     required String identifier,
     required String password,
   }) async {
-    if (!enabled) return {'result': 'offline'};
+    if (!BackendConfig.enabled) return {'result': 'offline'};
     try {
       final res = await http
           .post(_rpc('account_login'), headers: _headers,
@@ -147,7 +147,7 @@ class Auth {
     String? oldPassword,
     String? verifyTicket,
   }) async {
-    if (!enabled) return {'result': 'offline'};
+    if (!BackendConfig.enabled) return {'result': 'offline'};
     try {
       final res = await http
           .post(_rpc('account_set_password'), headers: _headers,
@@ -171,7 +171,7 @@ class Auth {
     required String newPassword,
     required String verifyTicket,
   }) async {
-    if (!enabled) return {'result': 'offline'};
+    if (!BackendConfig.enabled) return {'result': 'offline'};
     try {
       final res = await http
           .post(_rpc('owner_claim_password'), headers: _headers,
@@ -191,7 +191,7 @@ class Auth {
   /// خروج: نلغي التوكن على السيرفر ونمسحه من الجهاز.
   static Future<void> logout() async {
     final t = await sessionToken();
-    if (t != null && t.isNotEmpty && enabled) {
+    if (t != null && t.isNotEmpty && BackendConfig.enabled) {
       try {
         await http
             .post(_rpc('session_logout'), headers: _headers,
@@ -204,7 +204,7 @@ class Auth {
 
   /// لوحة المالك: كل الطلبات بالتوكن.
   static Future<Map<String, dynamic>?> ownerOrders(String token) async {
-    if (!enabled) return {'result': 'offline'};
+    if (!BackendConfig.enabled) return {'result': 'offline'};
     try {
       final res = await http
           .post(_rpc('owner_orders'), headers: _headers,
