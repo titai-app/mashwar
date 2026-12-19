@@ -482,13 +482,24 @@ class Api {
   static Future<Map<String, dynamic>> merchantCreateStore({
     required String name,
     String? address,
+    String? cashPhone,
   }) async {
+    final base = <String, dynamic>{'p_name': name, 'p_address': address};
+    final withCash = <String, dynamic>{
+      ...base,
+      if (cashPhone != null && cashPhone.isNotEmpty) 'p_cash_phone': cashPhone,
+    };
     try {
-      return await _appRpc('merchant_create_store', {
-        'p_name': name,
-        'p_address': address,
-      });
+      return await _appRpc('merchant_create_store', withCash);
     } on ApiError {
+      // السيرفر ممكن يكون نسخة قديمة من الدالة من غير p_cash_phone
+      if (withCash.length != base.length) {
+        try {
+          return await _appRpc('merchant_create_store', base);
+        } on ApiError {
+          return {'result': 'unavailable'};
+        }
+      }
       return {'result': 'unavailable'};
     }
   }
