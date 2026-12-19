@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'api.dart';
 
@@ -27,18 +26,12 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       if (signup) {
-        final res = await Api.c.auth.signUp(email: email.text.trim(), password: pass.text);
-        if (res.user == null) {
-          setState(() => error = 'اتعمل حساب، بس محتاج تأكيد الإيميل. جرّب تسجيل الدخول.');
-        } else {
-          await Api.ensureProfile(name: name.text.trim(), phone: phone.text.trim());
-          widget.onDone();
-        }
+        await Api.signup(email.text.trim(), pass.text, name.text.trim(), phone.text.trim());
       } else {
-        await Api.c.auth.signInWithPassword(email: email.text.trim(), password: pass.text);
-        widget.onDone();
+        await Api.login(email.text.trim(), pass.text);
       }
-    } on AuthException catch (e) {
+      widget.onDone();
+    } on ApiError catch (e) {
       setState(() => error = e.message);
     } catch (e) {
       setState(() => error = e.toString());
