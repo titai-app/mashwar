@@ -59,12 +59,13 @@ class Order {
   final String? parcelFrom;
   final String? parcelTo;
   final String? parcelSize;
+  String? remoteCode;
 
   Order({
     required this.id, required this.type, required this.placedAt,
     this.stores = const [], this.subtotal = 0, this.fees = 0, required this.total,
     this.address = '', this.phone = '', this.notes = '',
-    this.parcelFrom, this.parcelTo, this.parcelSize,
+    this.parcelFrom, this.parcelTo, this.parcelSize, this.remoteCode,
   });
 
   int get step {
