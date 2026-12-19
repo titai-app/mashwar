@@ -82,9 +82,19 @@ jobs:
 
       - name: Raise minSdk to 23 (Firebase Auth requirement)
         run: |
-          set -e
-          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/' android/app/build.gradle
-          grep -n 'minSdkVersion' android/app/build.gradle
+          python3 - <<'PY2'
+          import re
+          p = 'android/app/build.gradle'
+          s = open(p).read()
+          s = re.sub(r'minSdkVersion\s+(flutter\.)?minSdkVersion', 'minSdkVersion 23', s)
+          s = re.sub(r'minSdkVersion\s+\d+', 'minSdkVersion 23', s)
+          s = re.sub(r'minSdk\s*=\s*(flutter\.)?minSdkVersion', 'minSdk 23', s)
+          s = re.sub(r'minSdk\s*=\s*\d+', 'minSdk 23', s)
+          if 'minSdk' not in s:
+              s = s.replace('defaultConfig {', 'defaultConfig {\n        minSdkVersion 23', 1)
+          open(p, 'w').write(s)
+          print([l.strip() for l in s.splitlines() if 'minSdk' in l])
+          PY2
 
       - name: Configure release signing
         env:
