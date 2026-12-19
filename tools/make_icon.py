@@ -3,6 +3,7 @@
 بيتشاف تلقائيًا في GitHub Actions بعد flutter create.
 """
 import os
+import re
 import sys
 
 from PIL import Image, ImageDraw
@@ -100,7 +101,7 @@ def set_app_label() -> None:
     if 'android:label="مشوار"' in text:
         print("label already set")
         return
-    text = text.replace('android:label="mashwar"', 'android:label="مشوار"')
+    text = re.sub(r'android:label="[^"]*"', 'android:label="مشوار"', text, count=1)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
     for line in text.splitlines():
