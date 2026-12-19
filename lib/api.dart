@@ -429,11 +429,129 @@ class Api {
     return d is Map<String, dynamic> ? d : {};
   }
 
-  /// دخول بخانة واحدة (بريد أو رقم) + كلمة سر — بيرجّع توكن جلسة.
-  static Future<Map<String, dynamic>> loginWithIdentifier(String identifier, String password) async {
+  /// دخول بالرقم وكلمة السر (دليفري أو مالك) — بيرجّع توكن جلسة.
+  /// جلسة سوبابيز مجهولة — مطلوبة لرفع صورة المندوب على التخزين.
+  static String? supaToken;
+
+  static Future<bool> ensureAnonymous() async {
+    if (!BackendConfig.enabled) return false;
+    if (supaToken != null && supaToken!.isNotEmpty) return true;
+    try {
+      final r = await http.post(Uri.parse('${BackendConfig.url}/auth/v1/signup'),
+          headers: {'apikey': BackendConfig.anonKey, 'Content-Type': 'application/json'},
+          body: jsonEncode({'data': {}, 'gotrue_meta_security': {}})).timeout(const Duration(seconds: 25));
+      if (r.statusCode >= 300) return false;
+      final j = _asMap(r);
+      final t = j['access_token']?.toString();
+      if (t == null) return false;
+      supaToken = t;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// التاجر يفتح/يقفل محله بنفسه بعد الموافقة.
+  static Future<Map<String, dynamic>> merchantStoreOpen(bool open) async {
+    try {
+      return await _appRpc('merchant_set_store_open', {'p_open': open});
+    } on ApiError {
+      return {'result': 'unavailable'};
+    }
+  }
+
+  /// تعديل اسم المحل وعنوانه من التاجر
+  static Future<Map<String, dynamic>> merchantUpdateStore({
+    required String name,
+    String? address,
+  }) async {
+    try {
+      return await _appRpc('merchant_update_store', {'p_name': name, 'p_address': address});
+    } on ApiError {
+      return {'result': 'unavailable'};
+    }
+  }
+
+  /// حالة المحل (مفتوح/مقفول) — قراءة عامة
+  static Future<Map<String, dynamic>?> storeById(String id) async {
+    final rows = await _list('stores?select=id,name,address,is_open&id=eq.$id&limit=1');
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  /// إنشاء محل للتاجر نفسه بعد التسجيل (بيتولد مقفول لحد ما المالك يفتحه).
+  static Future<Map<String, dynamic>> merchantCreateStore({
+    required String name,
+    String? address,
+  }) async {
+    try {
+      return await _appRpc('merchant_create_store', {
+        'p_name': name,
+        'p_address': address,
+      });
+    } on ApiError {
+      return {'result': 'unavailable'};
+    }
+  }
+
+  /// حالة الحساب بالتوكن (للموافقة)
+  static Future<Map<String, dynamic>> myAccount() async {
+    try {
+      return await _appRpc('my_account', {});
+    } on ApiError {
+      return {'result': 'unavailable'};
+    }
+  }
+
+  /// تسجيل حساب جديد من غير كود (رقم + اسم + كلمة سر)
+  static Future<Map<String, dynamic>> registerAccount({
+    required String email,
+    required String name,
+    required String password,
+    String? phone,
+    String role = 'customer',
+    int? age,
+    String? address,
+    String? photoUrl,
+  }) async {
+    final r = await http
+        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/account_register'),
+            headers: _hj,
+            body: jsonEncode({
+              'p_email': email,
+              'p_name': name,
+              'p_password': password,
+              'p_phone': phone,
+              'p_role': role,
+              'p_age': age,
+              'p_address': address,
+              'p_photo': photoUrl,
+            }))
+        .timeout(const Duration(seconds: 25));
+    if (r.statusCode >= 300) throw ApiError(_err(r));
+    final d = _asMap(r);
+    final t = d['token']?.toString();
+    if (t != null && t.isNotEmpty) await _saveAppToken(t, d['role']?.toString());
+    appName = d['name']?.toString();
+    return d;
+  }
+
+  static Future<Map<String, dynamic>> loginWithIdentifier(String id, String password) async {
     final r = await http
         .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/account_login'),
-            headers: _hj, body: jsonEncode({'p_login': identifier, 'p_password': password}))
+            headers: _hj, body: jsonEncode({'p_id': id, 'p_password': password}))
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode >= 300) throw ApiError(_err(r));
+    final d = _asMap(r);
+    final t = d['token']?.toString();
+    if (t != null && t.isNotEmpty) await _saveAppToken(t, d['role']?.toString());
+    appName = d['name']?.toString();
+    return d;
+  }
+
+  static Future<Map<String, dynamic>> loginWithPhone(String phone, String password) async {
+    final r = await http
+        .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/account_login'),
+            headers: _hj, body: jsonEncode({'p_phone': phone, 'p_password': password}))
         .timeout(const Duration(seconds: 20));
     if (r.statusCode >= 300) throw ApiError(_err(r));
     final d = _asMap(r);
