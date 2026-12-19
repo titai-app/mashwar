@@ -454,6 +454,7 @@ class _StoreScreenState extends State<StoreScreen> {
                   child: const Text('المحل مقفول دلوقتي — تقدر تتفرج على المنيو وتطلب لما يفتح.',
                       style: TextStyle(fontSize: 11.5, color: Color(0xFF1F5C42), fontWeight: FontWeight.w600)),
                 ),
+              _CustomRequestField(storeId: s.id),
               ...s.items.map((it) {
                 final q = AppState.instance.qtyOf(s.id, it.id);
                 return Container(
@@ -539,6 +540,58 @@ class _StoreScreenState extends State<StoreScreen> {
         height: 28,
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
         child: Icon(icon, size: 16, color: brandDark),
+      ),
+    );
+  }
+}
+
+
+class _CustomRequestField extends StatefulWidget {
+  final String storeId;
+  const _CustomRequestField({required this.storeId});
+
+  @override
+  State<_CustomRequestField> createState() => _CustomRequestFieldState();
+}
+
+class _CustomRequestFieldState extends State<_CustomRequestField> {
+  late final TextEditingController _c =
+      TextEditingController(text: AppState.instance.customOf(widget.storeId));
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('مش لاقي حاجة في القائمة؟',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 2),
+          const Text('اكتب اللي محتاجه، والمحل يقولك موجود ولا لأ.',
+              style: TextStyle(fontSize: 11, color: muted)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _c,
+            onChanged: (v) => AppState.instance.setCustom(widget.storeId, v),
+            keyboardType: TextInputType.text,
+            textCapitalization: TextCapitalization.sentences,
+            maxLines: 2,
+            decoration: const InputDecoration(hintText: 'مثال: عيش بلدي، أو علبة بيبسي ٢ لتر'),
+          ),
+        ],
       ),
     );
   }
