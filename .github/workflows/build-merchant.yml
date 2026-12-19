@@ -65,6 +65,48 @@ jobs:
         working-directory: /tmp/mbuild
         run: flutter pub get
 
+      - name: Configure release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "WARNING: no keystore secret — building with debug signing"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > /tmp/mbuild/android/app/mashwar-release.jks
+          cat > /tmp/mbuild/android/key.properties <<EOF3
+          storeFile=mashwar-release.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          EOF3
+          python3 - <<'PY2'
+          p = '/tmp/mbuild/android/app/build.gradle'
+          s = open(p).read()
+          if 'key.properties' not in s:
+              s = s.replace(
+                  "def localProperties = new Properties()",
+                  "def keystoreProperties = new Properties()\n"
+                  "def keystorePropertiesFile = rootProject.file('key.properties')\n"
+                  "if (keystorePropertiesFile.exists()) { keystorePropertiesFile.withReader('UTF-8') { reader -> keystoreProperties.load(reader) } }\n\n"
+                  "def localProperties = new Properties()", 1)
+              s = s.replace(
+                  "    buildTypes {",
+                  "    signingConfigs {\n        release {\n"
+                  "            keyAlias keystoreProperties['keyAlias']\n"
+                  "            keyPassword keystoreProperties['keyPassword']\n"
+                  "            storeFile keystoreProperties['storeFile'] ? file(keystoreProperties['storeFile']) : null\n"
+                  "            storePassword keystoreProperties['storePassword']\n"
+                  "        }\n    }\n    buildTypes {", 1)
+              s = s.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.release")
+          open(p, 'w').write(s)
+          print('signing patched:', 'signingConfigs.release' in s)
+          PY2
+
       - name: Build release APK
         working-directory: /tmp/mbuild
         env:
