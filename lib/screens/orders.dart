@@ -162,7 +162,7 @@ class _CartScreenState extends State<CartScreen> {
                   decoration: const InputDecoration(hintText: 'اسم الشارع، رقم العمارة، الدور، علامة مميزة'),
                 ),
                 const SizedBox(height: 12),
-                const Text('رقم الموبايل', style: _label),
+                const Text('رقم الموبايل (لازم — الدليفري هيكلمك عليه)', style: _label),
                 const SizedBox(height: 6),
                 TextField(
                   controller: _phone,
@@ -234,8 +234,12 @@ class _CartScreenState extends State<CartScreen> {
             onPressed: () async {
               final addr = _address.text.trim();
               final phone = _normalize(_phone.text);
-              if (addr.length < 8 || !RegExp(r'^01[0-9]{9}$').hasMatch(phone)) {
-                setState(() => _error = 'راجع العنوان ورقم الموبايل');
+              if (addr.length < 8) {
+                setState(() => _error = 'اكتب العنوان بالتفصيل (شارع + علامة مميزة)');
+                return;
+              }
+              if (!RegExp(r'^01[0-9]{9}$').hasMatch(phone)) {
+                setState(() => _error = 'رقم الموبايل لازم 11 رقم ويبدأ بـ 01');
                 return;
               }
               await AppState.instance.placeDelivery(addr, phone, _notes.text.trim());
@@ -416,8 +420,12 @@ class _ParcelScreenState extends State<ParcelScreen> {
               final from = _from.text.trim();
               final to = _to.text.trim();
               final phone = _phone.text.replaceAll(RegExp(r'[\s\-()]'), '');
-              if (from.length < 6 || to.length < 6 || !RegExp(r'^01[0-9]{9}$').hasMatch(phone)) {
-                setState(() => _error = 'راجع العناوين ورقم المستلم');
+              if (from.length < 6 || to.length < 6) {
+                setState(() => _error = 'اكتب مكان الاستلام والتسليم بالتفصيل');
+                return;
+              }
+              if (!RegExp(r'^01[0-9]{9}$').hasMatch(phone)) {
+                setState(() => _error = 'رقم المستلم لازم 11 رقم ويبدأ بـ 01');
                 return;
               }
               await AppState.instance.placeParcel(from, to, phone, _size, _price, _notes.text.trim());
