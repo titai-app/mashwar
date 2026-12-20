@@ -280,6 +280,11 @@ class _PhoneScreenState extends State<PhoneScreen> {
     setState(() => _busy = false);
     final r = res?['result']?.toString() ?? '';
     if (r == 'ok') {
+      // لو السيرفر مرجّعش توكن مع التسجيل، بنعمل دخول على طول عشان
+      // لوحة المحل والدليفري يلاقوا جلسة صالحة.
+      if (Auth.appToken == null || Auth.appToken!.isEmpty) {
+        await Auth.accountLogin(identifier: email, password: _pass.text);
+      }
       AppState.instance.ownerMode = false;
       if (_role == 'merchant') {
         await Api.merchantCreateStore(
