@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'auth.dart';
 import 'config.dart';
 import 'data.dart';
 
@@ -389,23 +390,26 @@ class Api {
 
   // ================= الدليفري والمالك: كل النداءات بالتوكن =================
 
-  static const _appKey = 'm_app_token';
-  static String? appToken;
+  // التوكن في مكان واحد بس: Auth (lib/auth.dart) — عشان كل التبويبات
+  // (المحل / الدليفري / المالك) تشوف نفس الجلسة. مفيش نسخة تانية هنا.
+  static String? get appToken => Auth.appToken;
+  static set appToken(String? t) => Auth.appToken = t;
   static String? appRole;
   static String? appName;
 
   static Future<void> loadAppToken() async {
+    await Auth.sessionToken();
     final p = await SharedPreferences.getInstance();
-    appToken = p.getString(_appKey);
     appRole = p.getString('m_app_role');
   }
 
   static Future<void> _saveAppToken(String t, [String? role]) async {
-    appToken = t;
+    await Auth.saveToken(t);
     if (role != null) appRole = role;
-    final p = await SharedPreferences.getInstance();
-    await p.setString(_appKey, t);
-    if (role != null) await p.setString('m_app_role', role);
+    if (role != null) {
+      final p = await SharedPreferences.getInstance();
+      await p.setString('m_app_role', role);
+    }
   }
 
   static Future<void> clearAppToken() async {
@@ -417,10 +421,9 @@ class Api {
             .timeout(const Duration(seconds: 10));
       } catch (_) {}
     }
-    appToken = null;
+    await Auth.clearToken();
     appRole = null;
     final p = await SharedPreferences.getInstance();
-    await p.remove(_appKey);
     await p.remove('m_app_role');
   }
 
@@ -573,15 +576,21 @@ class Api {
   }
 
   static Future<Map<String, dynamic>> _appRpc(String name, Map<String, dynamic> body) async {
+    var t = appToken;
+    if (t == null || t.isEmpty) {
+      // التبويبات بتفتح قبل ما التوكن يوصل للذاكرة؟ نقراه من التخزين الآمن.
+      await Auth.sessionToken();
+      t = appToken;
+    }
     final r = await http
         .post(Uri.parse('${BackendConfig.url}/rest/v1/rpc/$name'),
-            headers: _hj, body: jsonEncode({...body, 'p_token': appToken}))
+            headers: _hj, body: jsonEncode({...body, 'p_token': t}))
         .timeout(const Duration(seconds: 25));
     if (r.statusCode >= 300) throw ApiError(_err(r));
     final d = _asMap(r);
     final res = d['result']?.toString();
     if (res == 'unauthorized' || res == 'blocked') {
-      await clearAppToken();
+      // مش بنمسح التوكن هنا: رسالة فشل نداء واحدة مش دليل إن الجلسة خلصت.
       throw ApiError('الجلسة انتهت أو الحساب موقوف. ادخل تاني.');
     }
     return d;
