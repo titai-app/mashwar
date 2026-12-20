@@ -85,6 +85,7 @@ class Auth {
     required String name,
     required String password,
     String? phone,
+    String? code,
     String role = 'customer',
     int? age,
     String? address,
@@ -99,6 +100,7 @@ class Auth {
                 'p_name': name,
                 'p_password': password,
                 'p_phone': phone,
+                'p_code': code,
                 'p_role': role,
                 'p_age': age,
                 'p_address': address,
@@ -185,6 +187,69 @@ class Auth {
       return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     } catch (e) {
       return {'result': 'error'};
+    }
+  }
+
+  /// إرسال كود تحقق على البريد — Edge Function: functions/v1/send-email-code
+  /// body: {"email": "..."} (lowercase)، والرد: {"result":"ok"}.
+  /// أكواد الفشل: bad_email / server_error / send_failed / rate_limited / not_configured.
+  static Future<Map<String, dynamic>?> sendEmailCode({required String email}) async {
+    if (!BackendConfig.enabled) return {'result': 'offline'};
+    try {
+      final res = await http
+          .post(
+            Uri.parse('${BackendConfig.url}/functions/v1/send-email-code'),
+            headers: {
+              'apikey': BackendConfig.anonKey,
+              'Authorization': 'Bearer ${BackendConfig.anonKey}',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({'email': email.trim().toLowerCase()}),
+          )
+          .timeout(const Duration(seconds: 30));
+      final body = utf8.decode(res.bodyBytes);
+      Map<String, dynamic>? j;
+      try {
+        final parsed = jsonDecode(body);
+        if (parsed is Map<String, dynamic>) j = parsed;
+      } catch (_) {}
+      if (j == null) {
+        return {'result': 'error', 'status': res.statusCode, 'body': body};
+      }
+      if (res.statusCode >= 300 && (j['result'] ?? '') == '') {
+        j['result'] = 'error';
+        j['status'] = res.statusCode;
+      }
+      return j;
+    } catch (e) {
+      return {'result': 'error', 'body': e.toString()};
+    }
+  }
+
+  /// نسيت كلمة السر: بريد + كود التحقق + كلمة سر جديدة.
+  static Future<Map<String, dynamic>?> accountResetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    if (!BackendConfig.enabled) return {'result': 'offline'};
+    try {
+      final res = await http
+          .post(_rpc('account_reset_password'), headers: _headers,
+              body: jsonEncode({
+                'p_email': email,
+                'p_code': code,
+                'p_password': newPassword,
+              }))
+          .timeout(const Duration(seconds: 25));
+      if (res.statusCode >= 300) {
+        return {'result': 'error', 'status': res.statusCode, 'body': _msg(res)};
+      }
+      final j = jsonDecode(utf8.decode(res.bodyBytes));
+      if (j is Map<String, dynamic>) return j;
+      return {'result': 'ok'};
+    } catch (e) {
+      return {'result': 'error', 'body': e.toString()};
     }
   }
 
