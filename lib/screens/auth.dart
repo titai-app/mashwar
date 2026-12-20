@@ -12,6 +12,7 @@ import '../config.dart';
 import '../data.dart';
 import '../main.dart';
 import '../state.dart';
+import 'forgot.dart';
 
 /// اسم ثلاثي: ٣ مقاطع على الأقل، حروف عربية أو إنجليزية بس.
 bool isFullName(String raw) {
@@ -43,6 +44,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
   String? _error;
   String? _rawError;
   String? _verificationId;
+  bool _codeSent = false;
   String _role = 'customer'; // customer | merchant | courier
   final _storeName = TextEditingController();
   final _age = TextEditingController();
@@ -87,14 +89,18 @@ class _PhoneScreenState extends State<PhoneScreen> {
   Future<void> _doLogin() async {
     final id = _login.text.trim();
     if (id.isEmpty) {
-      setState(() => _error = 'اكتب البريد أو رقم الموبايل');
+      setState(() => _error = 'اكتب البريد الإلكتروني');
       return;
     }
     if (_pass.text.isEmpty) {
       setState(() => _error = 'اكتب كلمة السر');
       return;
     }
-    final identifier = _isEmail(id) ? id.toLowerCase() : _normPhone(id);
+    if (!_isEmail(id)) {
+      setState(() => _error = 'اكتب بريد إلكتروني صح');
+      return;
+    }
+    final identifier = id.toLowerCase();
     setState(() {
       _busy = true;
       _error = null;
@@ -135,18 +141,56 @@ class _PhoneScreenState extends State<PhoneScreen> {
     });
   }
 
+  /// كود التحقق على البريد — إجباري قبل إنشاء أي حساب.
+  Future<void> _sendSignupCode() async {
+    final email = _email.text.trim().toLowerCase();
+    if (!_isEmail(email)) {
+      setState(() => _error = 'اكتب بريد إلكتروني صح الأول');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _rawError = null;
+    });
+    final res = await Auth.sendEmailCode(email: email);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    final r = res?['result']?.toString() ?? '';
+    if (r == 'ok') {
+      setState(() {
+        _codeSent = true;
+        _error = null;
+      });
+      return;
+    }
+    setState(() {
+      _rawError = 'send-email-code → ${r.isEmpty ? (res?['status'] ?? res?['body'] ?? 'error') : r}';
+      _error = switch (r) {
+        'bad_email' => 'اكتب بريد إلكتروني صح.',
+        'rate_limited' => 'طلبت كود كتير. استنى شوية وجرّب تاني.',
+        'not_configured' => 'إرسال الإيميل مش متظبط على السيرفر. كلّم صاحب التطبيق.',
+        'send_failed' => 'الكود اتكوّن بس الإيميل مخرجش. جرّب تاني.',
+        _ => 'مش قادرين نبعت الكود دلوقتي. جرّب تاني.',
+      };
+    });
+  }
+
   // ---------------- إنشاء حساب ----------------
   Future<void> _doSignup() async {
     final email = _email.text.trim().toLowerCase();
-    final phone = _normPhone(_phone.text);
     final name = _name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
 
     if (!_isEmail(email)) {
       setState(() => _error = 'اكتب بريد إلكتروني صح');
       return;
     }
-    if (phone.isEmpty || !RegExp(r'^01[0-9]{9}$').hasMatch(phone)) {
-      setState(() => _error = 'الرقم لازم 11 رقم يبدأ بـ 01');
+    if (!_codeSent) {
+      setState(() => _error = 'ابعت كود التحقق على بريدك الأول');
+      return;
+    }
+    if (_code.text.trim().length < 4) {
+      setState(() => _error = 'اكتب الكود اللي وصلك على البريد');
       return;
     }
     if (!isFullName(name)) {
@@ -212,7 +256,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
         return;
       }
       try {
-        photoUrl = await Api.uploadAvatar(phone, bytes, ext);
+        photoUrl = await Api.uploadAvatar(email.replaceAll('@', '_at_'), bytes, ext);
       } on ApiError catch (e) {
         setState(() {
           _busy = false;
@@ -226,7 +270,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
       email: email,
       name: _role == 'merchant' ? _storeName.text.trim() : name,
       password: _pass.text,
-      phone: phone,
+      code: _code.text.trim(),
       role: _role,
       age: _role == 'merchant' ? null : int.tryParse(_age.text.trim()),
       address: _address.text.trim().isEmpty ? null : _address.text.trim(),
@@ -246,7 +290,10 @@ class _PhoneScreenState extends State<PhoneScreen> {
       }
       await Backend.ensureAnonymous();
       await Backend.ensureProfile();
-      AppState.instance.signIn(name, phone, newRole: _role);
+      final serverRole = (res?['role'] ?? '').toString();
+      final finalRole = serverRole.isEmpty ? _role : serverRole;
+      AppState.instance.ownerMode = finalRole == 'owner';
+      AppState.instance.signIn(name, '', newRole: finalRole);
       return;
     }
     setState(() {
@@ -254,9 +301,13 @@ class _PhoneScreenState extends State<PhoneScreen> {
       _error = switch (r) {
         'exists' || 'email_exists' => 'فيه حساب بالبريد أو الرقم ده. ادخل بكلمة السر.',
         'bad_name' => 'الاسم لازم يكون ثلاثي (حروف بس).',
-        'bad_phone' => 'الرقم لازم 11 رقم يبدأ بـ 01',
+        'bad_phone' => 'رقم الموبايل لازم 11 رقم يبدأ بـ 01',
         'bad_password' => 'كلمة السر ٦ حروف أو أرقام على الأقل',
         'bad_email' => 'اكتب بريد إلكتروني صح',
+        'bad_code' => 'الكود غلط. اتأكد منه أو ابعت كود جديد.',
+        'code_used' => 'الكود ده اتستخدم. ابعت كود جديد.',
+        'code_expired' => 'الكود انتهت صلاحيته. ابعت كود جديد.',
+        'too_many' => 'محاولات كتير. استنى شوية وجرّب تاني.',
         _ => 'مش قادرين نعمل الحساب دلوقتي. جرّب تاني.',
       };
     });
@@ -353,13 +404,13 @@ class _PhoneScreenState extends State<PhoneScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (_stage == 'auth') ...[
-                      const Text('البريد أو رقم الموبايل', style: _label),
+                      const Text('البريد الإلكتروني', style: _label),
                       const SizedBox(height: 6),
                       TextField(
                         key: const ValueKey('login'),
                         controller: _login,
                         textDirection: TextDirection.ltr,
-                        decoration: const InputDecoration(hintText: 'name@mail.com أو 01xxxxxxxxx'),
+                        decoration: const InputDecoration(hintText: 'name@mail.com'),
                       ),
                       const SizedBox(height: 12),
                       _passField(key: 'password'),
@@ -395,16 +446,24 @@ class _PhoneScreenState extends State<PhoneScreen> {
                         textDirection: TextDirection.ltr,
                         decoration: const InputDecoration(hintText: 'name@mail.com'),
                       ),
-                      const SizedBox(height: 12),
-                      const Text('رقم الموبايل', style: _label),
-                      const SizedBox(height: 6),
-                      TextField(
-                        key: const ValueKey('phone'),
-                        controller: _phone,
-                        keyboardType: TextInputType.phone,
-                        textDirection: TextDirection.ltr,
-                        decoration: const InputDecoration(hintText: '01xxxxxxxxx'),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : _sendSignupCode,
+                        icon: const Icon(Icons.mark_email_read_outlined, size: 18),
+                        label: Text(_codeSent ? 'ابعت الكود تاني' : 'ابعت كود التحقق على البريد'),
                       ),
+                      if (_codeSent) ...[
+                        const SizedBox(height: 12),
+                        const Text('الكود اللي وصلك على البريد', style: _label),
+                        const SizedBox(height: 6),
+                        TextField(
+                          key: const ValueKey('emailcode'),
+                          controller: _code,
+                          keyboardType: TextInputType.number,
+                          textAlign: TextAlign.center,
+                          decoration: const InputDecoration(hintText: 'الكود'),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       _passField(key: 'newpassword'),
                       if (_role == 'merchant') ...[
@@ -498,7 +557,15 @@ class _PhoneScreenState extends State<PhoneScreen> {
                         child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                     : Text(btn),
               ),
-              if (_stage == 'auth')
+              if (_stage == 'auth') ...[
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => Navigator.of(context).push(
+                            MaterialPageRoute(builder: (_) => const ForgotPasswordScreen()),
+                          ),
+                  child: const Text('نسيت كلمة السر؟'),
+                ),
                 TextButton(
                   onPressed: _busy ? null : () => setState(() {
                         _stage = 'signup';
@@ -506,7 +573,8 @@ class _PhoneScreenState extends State<PhoneScreen> {
                         _rawError = null;
                       }),
                   child: const Text('حساب جديد'),
-                )
+                ),
+              ]
               else
                 TextButton(onPressed: () => _reset(), child: const Text('رجوع')),
             ],
